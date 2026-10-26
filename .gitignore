@@ -1,0 +1,16 @@
+# CMake / CLion
+cmake-build-*/
+build/
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+
+# .NET / Rider
+bin/
+obj/
+*.user
+.idea/.idea.*/
+
+# OS
+.DS_Store

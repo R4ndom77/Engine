@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="ScriptCore/ScriptCore.csproj" />
+  <Folder Name="/Games/">
+    <Project Path="Games/Sandbox/Sandbox.csproj" />
+  </Folder>
+</Solution>

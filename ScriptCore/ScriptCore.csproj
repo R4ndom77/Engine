@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The managed engine API that games compile against. -->
+  <PropertyGroup>
+    <RootNamespace>Engine</RootNamespace>
+    <AssemblyName>Engine.ScriptCore</AssemblyName>
+  </PropertyGroup>
+</Project>

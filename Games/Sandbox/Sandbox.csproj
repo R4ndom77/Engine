@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Test game. Will become a class library once the native runtime hosts .NET. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\ScriptCore\ScriptCore.csproj" />
+  </ItemGroup>
+</Project>
