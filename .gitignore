@@ -1,16 +1,22 @@
-# CMake / CLion
+# CMake / build output
 cmake-build-*/
 build/
-.idea/workspace.xml
-.idea/tasks.xml
-.idea/usage.statistics.xml
-.idea/shelf/
+out/
+compile_commands.json
+CMakeUserPresets.json
+Testing/
+.cache/
 
-# .NET / Rider
+# .NET
 bin/
 obj/
 *.user
-.idea/.idea.*/
+
+# IDEs / editors
+.idea/
+.vs/
+.vscode/
+*.swp
 
 # OS
 .DS_Store
