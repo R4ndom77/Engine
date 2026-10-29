@@ -15,10 +15,10 @@ option(ENGINE_BUILD_TESTS "Build unit tests" ON)
 
 include(cmake/BuildSpeed.cmake)
 include(cmake/CompilerWarnings.cmake)
+include(cmake/Dependencies.cmake)
 
 if(ENGINE_BUILD_TESTS)
     enable_testing()
-    include(cmake/Dependencies.cmake)
 endif()
 
 add_subdirectory(Math)

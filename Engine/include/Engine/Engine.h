@@ -1,7 +1,9 @@
 #pragma once
 
+#include "Engine/Export.h"
+
 namespace Engine {
 
-int Run();
+ENGINE_EXPORT int Run();
 
 } // namespace Engine
