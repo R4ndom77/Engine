@@ -1,15 +1,15 @@
 #include "Engine/Engine.h"
 
 #include <Math/Vector.h>
-#include "spdlog/spdlog.h"
+#include <Engine/Log.h>
 
 namespace Engine {
 
 int Run() {
-    spdlog::info("Engine running!");
+    ENGINE_INFO("Starting Engine!");
 
     Math::Vec2 Vector{1.0f, 2.0f};
-    spdlog::info(Vector.y);
+    ENGINE_DEBUG("x={}", Vector.x);
 
     return 0;
 }

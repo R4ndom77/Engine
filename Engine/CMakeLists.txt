@@ -1,5 +1,7 @@
 add_library(Engine SHARED
     src/Engine.cpp
+        include/Engine/Log.h
+        src/Log.cpp
 )
 add_library(Engine::Engine ALIAS Engine)
 

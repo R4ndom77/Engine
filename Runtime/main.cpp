@@ -1,5 +1,14 @@
 #include "Engine/Engine.h"
+#include "Engine/Log.h"
 
 int main() {
-    return Engine::Run();
+    Engine::Log::Init();
+
+    Engine::Run();
+
+    RUNTIME_INFO("Shutting down...");
+
+    Engine::Log::Shutdown();
+
+    return 0;
 }
