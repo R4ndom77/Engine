@@ -2,6 +2,8 @@ add_library(Engine SHARED
     src/Engine.cpp
         include/Engine/Log.h
         src/Log.cpp
+        include/Engine/Window.h
+        src/Window.cpp
 )
 add_library(Engine::Engine ALIAS Engine)
 
