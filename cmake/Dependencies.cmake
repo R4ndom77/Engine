@@ -3,8 +3,11 @@ include(FetchContent)
 # --- Engine dependencies ------------------------------------------------------
 
 # Vulkan comes from the system (Linux packages or the LunarG SDK on Windows).
-# glslc is used later to compile shaders to SPIR-V.
-find_package(Vulkan REQUIRED COMPONENTS glslc)
+find_package(Vulkan REQUIRED)
+
+# slangc compiles the engine's Slang shaders to SPIR-V. It ships with the LunarG
+# SDK; on Arch-based distros it is the shader-slang package (not "slang").
+find_program(SLANGC_EXECUTABLE slangc REQUIRED)
 
 # Uses an installed GLFW if available, otherwise downloads it.
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
