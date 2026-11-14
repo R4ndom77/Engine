@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Engine/Window.h"
+#include "Math/Vector.h"
 
 namespace Engine {
 
@@ -37,6 +38,8 @@ private:
     void CreateCommandBuffers();
     void CreateGraphicsPipeline();
     void CreateSyncObjects();
+    void CreateVertexBuffer();
+    void CreateIndexBuffer();
 
     void RecreateSwapChain();
     void CleanupSwapChain();
