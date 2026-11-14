@@ -10,9 +10,16 @@
 namespace Engine {
 
 //Temp
+Renderer *renderer = nullptr;
+
 static void ErrorCallback(int error, const char* description)
 {
     ENGINE_ERROR("GLFW Error:  {}", description);
+}
+
+static void FramebufferResizeCallback(GLFWwindow* window, int width, int height)
+{
+    renderer->SetFrameBufferResized(true);
 }
 
 int Run() {
@@ -26,8 +33,10 @@ int Run() {
 
     {
         Window window(800, 600, "Engine");
-        Renderer renderer(window);
-        renderer.Init();
+        glfwSetFramebufferSizeCallback(window.GetHandle(), FramebufferResizeCallback);
+
+        renderer = new Renderer(window);
+        renderer->Init();
 
         Math::Vec2 Vector{1.0f, 2.0f};
         ENGINE_DEBUG("x={}", Vector.x);
@@ -35,7 +44,7 @@ int Run() {
         bool first = true;
         while (!glfwWindowShouldClose(window.GetHandle())) {
             glfwPollEvents();
-            renderer.DrawFrame();
+            renderer->DrawFrame();
 
             //Prevent WM from overriding window size
             if (first) {
@@ -43,7 +52,8 @@ int Run() {
                 first = false;
             }
         }
-        renderer.Shutdown();
+        renderer->Shutdown();
+        delete renderer;
     }
 
     glfwTerminate();

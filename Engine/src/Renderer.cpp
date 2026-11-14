@@ -46,11 +46,19 @@ struct Renderer::Impl {
     vk::raii::PipelineLayout pipelineLayout = nullptr;
     vk::raii::Pipeline graphicsPipeline = nullptr;
     vk::raii::CommandPool commandPool = nullptr;
-    vk::raii::CommandBuffer commandBuffer    = nullptr;
-    vk::raii::Semaphore presentCompleteSemaphore = nullptr;
-    vk::raii::Semaphore renderFinishedSemaphore = nullptr;
-    vk::raii::Fence drawFence = nullptr;
+
+    std::vector<vk::raii::CommandBuffer> commandBuffers;
+    std::vector<vk::raii::Semaphore> presentCompleteSemaphores;
+    std::vector<vk::raii::Semaphore> renderFinishedSemaphores;
+    std::vector<vk::raii::Fence> inFlightFences;
+
+    uint32_t frameIndex = 0;
+    bool framebufferResized = false;
 };
+
+void Renderer::SetFrameBufferResized(bool frameBufferResized) {
+    m_Impl->framebufferResized = frameBufferResized;
+}
 
 static VKAPI_ATTR vk::Bool32 VKAPI_CALL DebugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
                                                       vk::DebugUtilsMessageTypeFlagsEXT type,
@@ -90,7 +98,7 @@ void Renderer::Init() {
         CreateImageViews();
         CreateGraphicsPipeline();
         CreateCommandPool();
-        CreateCommandBuffer();
+        CreateCommandBuffers();
         CreateSyncObjects();
     }
     catch (const std::exception &e) {
@@ -99,46 +107,65 @@ void Renderer::Init() {
 }
 
 void Renderer::DrawFrame() {
-    auto fenceResult = m_Impl->device.waitForFences(*m_Impl->drawFence, vk::True, UINT64_MAX);
+    auto fenceResult = m_Impl->device.waitForFences(*m_Impl->inFlightFences[m_Impl->frameIndex], vk::True, UINT64_MAX);
     if (fenceResult != vk::Result::eSuccess)
     {
         throw std::runtime_error("failed to wait for fence!");
     }
-    m_Impl->device.resetFences(*m_Impl->drawFence);
 
-    auto [result, imageIndex] = m_Impl->swapChain.acquireNextImage(UINT64_MAX, *m_Impl->presentCompleteSemaphore, nullptr);
+    auto [result, imageIndex] = m_Impl->swapChain.acquireNextImage(UINT64_MAX, *m_Impl->presentCompleteSemaphores[m_Impl->frameIndex], nullptr);
+
+    if (result == vk::Result::eErrorOutOfDateKHR)
+    {
+        RecreateSwapChain();
+        return;
+    }
+    if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR)
+    {
+        assert(result == vk::Result::eTimeout || result == vk::Result::eNotReady);
+        throw std::runtime_error("failed to acquire swap chain image!");
+    }
+
+    m_Impl->device.resetFences(*m_Impl->inFlightFences[m_Impl->frameIndex]);
+
 
     RecordCommandBuffer(imageIndex);
 
-    m_Impl->graphicsQueue.waitIdle();
-
     vk::PipelineStageFlags waitDestinationStageMask( vk::PipelineStageFlagBits::eColorAttachmentOutput );
     const vk::SubmitInfo   submitInfo{.waitSemaphoreCount   = 1,
-                                      .pWaitSemaphores      = &*m_Impl->presentCompleteSemaphore,
+                                      .pWaitSemaphores      = &*m_Impl->presentCompleteSemaphores[m_Impl->frameIndex],
                                       .pWaitDstStageMask    = &waitDestinationStageMask,
                                       .commandBufferCount   = 1,
-                                      .pCommandBuffers      = &*m_Impl->commandBuffer,
+                                      .pCommandBuffers      = &*m_Impl->commandBuffers[m_Impl->frameIndex],
                                       .signalSemaphoreCount = 1,
-                                      .pSignalSemaphores    = &*m_Impl->renderFinishedSemaphore};
+                                      .pSignalSemaphores    = &*m_Impl->renderFinishedSemaphores[imageIndex]};
 
-    m_Impl->graphicsQueue.submit(submitInfo, *m_Impl->drawFence);
+    m_Impl->graphicsQueue.submit(submitInfo, *m_Impl->inFlightFences[m_Impl->frameIndex]);
 
-    const vk::PresentInfoKHR presentInfoKHR{.waitSemaphoreCount = 1, .pWaitSemaphores = &*m_Impl->renderFinishedSemaphore, .swapchainCount = 1, .pSwapchains = &*m_Impl->swapChain, .pImageIndices = &imageIndex};
+    const vk::PresentInfoKHR presentInfoKHR{.waitSemaphoreCount = 1,
+                                                .pWaitSemaphores    = &*m_Impl->renderFinishedSemaphores[imageIndex],
+                                                .swapchainCount     = 1,
+                                                .pSwapchains        = &*m_Impl->swapChain,
+                                                .pImageIndices      = &imageIndex};
     result = m_Impl->graphicsQueue.presentKHR(presentInfoKHR);
-    switch (result)
+    // Due to VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS being defined, eErrorOutOfDateKHR can be checked as a result
+    // here and does not need to be caught by an exception.
+    if ((result == vk::Result::eSuboptimalKHR) || (result == vk::Result::eErrorOutOfDateKHR) || m_Impl->framebufferResized)
     {
-        case vk::Result::eSuccess:
-            break;
-        case vk::Result::eSuboptimalKHR:
-            ENGINE_WARN("vk::Queue::presentKHR returned vk::Result::eSuboptimalKHR !");
-            break;
-        default:
-            break;        // an unexpected result is returned!
+        m_Impl->framebufferResized = false;
+        RecreateSwapChain();
     }
+    else
+    {
+        // There are no other success codes than eSuccess; on any error code, presentKHR already threw an exception.
+        assert(result == vk::Result::eSuccess);
+    }
+    m_Impl->frameIndex = (m_Impl->frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
 }
 
 void Renderer::Shutdown() {
     m_Impl->device.waitIdle();
+    CleanupSwapChain();
 }
 
 static bool IsDeviceSuitable(vk::raii::PhysicalDevice const &physicalDevice)
@@ -503,13 +530,14 @@ void Renderer::CreateCommandPool() {
     m_Impl->commandPool = vk::raii::CommandPool(m_Impl->device, poolInfo);
 }
 
-void Renderer::CreateCommandBuffer() {
-    vk::CommandBufferAllocateInfo allocInfo{.commandPool = m_Impl->commandPool, .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = 1};
-    m_Impl->commandBuffer = std::move(vk::raii::CommandBuffers(m_Impl->device, allocInfo).front());
+void Renderer::CreateCommandBuffers() {
+    vk::CommandBufferAllocateInfo allocInfo{.commandPool = m_Impl->commandPool, .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = MAX_FRAMES_IN_FLIGHT};
+    m_Impl->commandBuffers = vk::raii::CommandBuffers( m_Impl->device, allocInfo );
 }
 
 void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
-    m_Impl->commandBuffer.begin({});
+    auto &commandBuffer = m_Impl->commandBuffers[m_Impl->frameIndex];
+    commandBuffer.begin({});
 
     // Transition the image layout for rendering
     TransitionImageLayout(
@@ -521,7 +549,7 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         m_Impl->swapChainImages,
-        m_Impl->commandBuffer
+        commandBuffer
     );
 
     // Set up the color attachment
@@ -541,18 +569,18 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
         .pColorAttachments    = &attachmentInfo};
 
     // Begin rendering
-    m_Impl->commandBuffer.beginRendering(renderingInfo);
+    commandBuffer.beginRendering(renderingInfo);
 
     // Rendering commands will go here
-    m_Impl->commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_Impl->graphicsPipeline);
-    m_Impl->commandBuffer.setViewport(0, vk::Viewport(0.0f, 0.0f, static_cast<float>(m_Impl->swapChainExtent.width), static_cast<float>(m_Impl->swapChainExtent.height), 0.0f, 1.0f));
-    m_Impl->commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), m_Impl->swapChainExtent));
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_Impl->graphicsPipeline);
+    commandBuffer.setViewport(0, vk::Viewport(0.0f, 0.0f, static_cast<float>(m_Impl->swapChainExtent.width), static_cast<float>(m_Impl->swapChainExtent.height), 0.0f, 1.0f));
+    commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), m_Impl->swapChainExtent));
 
     //Rendering:
-    m_Impl->commandBuffer.draw(3, 1, 0, 0);
+    commandBuffer.draw(3, 1, 0, 0);
 
     // End rendering
-    m_Impl->commandBuffer.endRendering();
+    commandBuffer.endRendering();
 
     // Transition the image layout for presentation
     TransitionImageLayout(
@@ -564,16 +592,51 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::PipelineStageFlagBits2::eBottomOfPipe,
         m_Impl->swapChainImages,
-        m_Impl->commandBuffer
+        commandBuffer
     );
 
-    m_Impl->commandBuffer.end();
+    commandBuffer.end();
 }
 
 void Renderer::CreateSyncObjects() {
-    m_Impl->presentCompleteSemaphore = vk::raii::Semaphore(m_Impl->device, vk::SemaphoreCreateInfo());
-    m_Impl->renderFinishedSemaphore  = vk::raii::Semaphore(m_Impl->device, vk::SemaphoreCreateInfo());
-    m_Impl->drawFence                = vk::raii::Fence(m_Impl->device, {.flags = vk::FenceCreateFlagBits::eSignaled});
+    assert(m_Impl->presentCompleteSemaphores.empty() && m_Impl->renderFinishedSemaphores.empty() && m_Impl->inFlightFences.empty());
+
+    for (size_t i = 0; i < m_Impl->swapChainImages.size(); i++)
+    {
+        m_Impl->renderFinishedSemaphores.emplace_back(m_Impl->device, vk::SemaphoreCreateInfo());
+    }
+
+    for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++)
+    {
+        m_Impl->presentCompleteSemaphores.emplace_back(m_Impl->device, vk::SemaphoreCreateInfo());
+        m_Impl->inFlightFences.emplace_back(m_Impl->device, vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled});
+    }
+}
+
+void Renderer::CleanupSwapChain()
+{
+    m_Impl->swapChainImageViews.clear();
+    m_Impl->swapChain = nullptr;
+}
+
+void Renderer::RecreateSwapChain()
+{
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(m_Window.GetHandle(), &width, &height);
+    while ((width == 0 || height == 0) && !glfwWindowShouldClose(m_Window.GetHandle())) {
+        glfwGetFramebufferSize(m_Window.GetHandle(), &width, &height);
+        glfwWaitEvents();
+    }
+    if (glfwWindowShouldClose(m_Window.GetHandle())) {
+        return;
+    }
+
+    m_Impl->device.waitIdle();
+
+    CleanupSwapChain();
+
+    CreateSwapChain();
+    CreateImageViews();
 }
 
 }

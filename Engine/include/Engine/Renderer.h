@@ -16,10 +16,14 @@ public:
     void Init();
     void DrawFrame();
     void Shutdown();
+
+    void SetFrameBufferResized(bool frameBufferResized);
 private:
     struct Impl;
     std::unique_ptr<Impl> m_Impl;
     Window& m_Window;
+
+    static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 
     void CreateInstance();
     std::vector<const char *> GetRequiredInstanceExtensions();
@@ -30,9 +34,12 @@ private:
     void CreateSwapChain();
     void CreateImageViews();
     void CreateCommandPool();
-    void CreateCommandBuffer();
+    void CreateCommandBuffers();
     void CreateGraphicsPipeline();
     void CreateSyncObjects();
+
+    void RecreateSwapChain();
+    void CleanupSwapChain();
 
     void RecordCommandBuffer(uint32_t imageIndex);
 };

@@ -9,7 +9,7 @@ namespace Engine {
 
 Window::Window(int width, int height, std::string name) {
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+    glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
     glfwWindowHintString(GLFW_WAYLAND_APP_ID, "engine");
     m_Window = glfwCreateWindow(width, height, name.c_str(), nullptr, nullptr);
 
