@@ -1,4 +1,4 @@
-#include "Engine/Renderer.h"
+#include "Renderer.h"
 
 #include <algorithm>
 #include <iostream>
@@ -257,7 +257,7 @@ static vk::Extent2D ChooseSwapExtent(vk::SurfaceCapabilitiesKHR const &capabilit
         return capabilities.currentExtent;
     }
     int width, height;
-    glfwGetFramebufferSize(window.GetHandle(), &width, &height);
+    window.GetFramebufferSize(width, height);
 
     return {
         std::clamp<uint32_t>(width, capabilities.minImageExtent.width, capabilities.maxImageExtent.width),
@@ -496,7 +496,7 @@ void Renderer::CreateLogicalDevice() {
 
 void Renderer::CreateSurface() {
     VkSurfaceKHR       _surface;
-    if (glfwCreateWindowSurface(*m_Impl->instance, m_Window.GetHandle(), nullptr, &_surface) != 0) {
+    if (glfwCreateWindowSurface(*m_Impl->instance, static_cast<GLFWwindow*>(m_Window.GetHandle()), nullptr, &_surface) != 0) {
         throw std::runtime_error("failed to create window surface!");
     }
     m_Impl->surface = vk::raii::SurfaceKHR( m_Impl->instance, _surface);
@@ -706,12 +706,12 @@ void Renderer::CleanupSwapChain()
 void Renderer::RecreateSwapChain()
 {
     int width = 0, height = 0;
-    glfwGetFramebufferSize(m_Window.GetHandle(), &width, &height);
-    while ((width == 0 || height == 0) && !glfwWindowShouldClose(m_Window.GetHandle())) {
-        glfwGetFramebufferSize(m_Window.GetHandle(), &width, &height);
+    m_Window.GetFramebufferSize(width, height);
+    while ((width == 0 || height == 0) && !m_Window.ShouldClose()) {
+        m_Window.GetFramebufferSize(width, height);
         glfwWaitEvents();
     }
-    if (glfwWindowShouldClose(m_Window.GetHandle())) {
+    if (m_Window.ShouldClose()) {
         return;
     }
 

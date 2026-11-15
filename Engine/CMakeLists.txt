@@ -1,11 +1,14 @@
 add_library(Engine SHARED
-    src/Engine.cpp
+        src/Engine.cpp
         include/Engine/Log.h
-        src/Log.cpp
-        include/Engine/Window.h
-        src/Window.cpp
-        include/Engine/Renderer.h
-        src/Renderer.cpp
+        src/Core/Log.cpp
+        src/Platform/Window.h
+        src/Platform/Window.cpp
+        src/Renderer/Renderer.h
+        src/Renderer/Renderer.cpp
+        src/Platform/GLFW/DesktopWindow.h
+        src/Platform/GLFW/DesktopWindow.cpp
+        src/Events/Event.h
 )
 add_library(Engine::Engine ALIAS Engine)
 
