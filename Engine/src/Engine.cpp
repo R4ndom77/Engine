@@ -31,7 +31,7 @@ int Run() {
         return 1;
     }
 
-    {
+    try {
         std::unique_ptr<Window> window = Window::Create({.Width = 800, .Height = 600, .Title = "Engine"});
         glfwSetFramebufferSizeCallback(static_cast<GLFWwindow*>(window->GetHandle()), FramebufferResizeCallback);
 
@@ -54,6 +54,9 @@ int Run() {
         }
         renderer->Shutdown();
         delete renderer;
+    }
+    catch (const std::exception &e) {
+        ENGINE_CRITICAL("Error: {}", e.what());
     }
 
     glfwTerminate();

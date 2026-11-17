@@ -9,6 +9,13 @@ add_library(Engine SHARED
         src/Platform/GLFW/DesktopWindow.h
         src/Platform/GLFW/DesktopWindow.cpp
         src/Events/Event.h
+        src/Renderer/Vulkan/VulkanDevice.h
+        src/Renderer/Vulkan/VulkanInstance.h
+        src/Renderer/Vulkan/VulkanSurface.h
+        src/Renderer/Vulkan/VulkanInstance.cpp
+        src/Renderer/Vulkan/VulkanSurface.cpp
+        src/Renderer/Vulkan/VulkanConfig.h
+        src/Core/Assert.h
 )
 add_library(Engine::Engine ALIAS Engine)
 

@@ -11,19 +11,12 @@
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 
-const std::vector<char const*> validationLayers = {
-    "VK_LAYER_KHRONOS_validation"
-};
+#include "Vulkan/VulkanInstance.h"
 
 constexpr std::array<const char*, 1> requiredDeviceExtension = {
     vk::KHRSwapchainExtensionName
 };
 
-#ifdef NDEBUG
-constexpr bool enableValidationLayers = false;
-#else
-constexpr bool enableValidationLayers = true;
-#endif
 
 #include "Engine/Log.h"
 
@@ -58,9 +51,8 @@ const std::vector<uint16_t> indices = {
 };
 
 struct Renderer::Impl {
-    vk::raii::Context context;
-    vk::raii::Instance instance = nullptr;
-    vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
+    VulkanInstance vulkanInstance;
+
     vk::raii::SurfaceKHR surface = nullptr;
     vk::raii::PhysicalDevice physicalDevice = nullptr;
     vk::raii::Device device = nullptr;
@@ -92,37 +84,12 @@ void Renderer::SetFrameBufferResized(bool frameBufferResized) {
     m_Impl->framebufferResized = frameBufferResized;
 }
 
-static VKAPI_ATTR vk::Bool32 VKAPI_CALL DebugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
-                                                      vk::DebugUtilsMessageTypeFlagsEXT type,
-                                                      const vk::DebugUtilsMessengerCallbackDataEXT* pCallbackData,
-                                                      void*) {
-    switch (severity) {
-        case vk::DebugUtilsMessageSeverityFlagBitsEXT::eError:
-            ENGINE_ERROR("[Vulkan {}] {}", to_string(type), pCallbackData->pMessage);
-            break;
-        case vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning:
-            ENGINE_WARN("[Vulkan {}] {}", to_string(type), pCallbackData->pMessage);
-            break;
-        case vk::DebugUtilsMessageSeverityFlagBitsEXT::eInfo:
-            ENGINE_INFO("[Vulkan {}] {}", to_string(type), pCallbackData->pMessage);
-            break;
-        default:
-            ENGINE_TRACE("[Vulkan {}] {}", to_string(type), pCallbackData->pMessage);
-            break;
-    }
-
-    return vk::False;
-}
-
 Renderer::Renderer(Window& window) : m_Impl(std::make_unique<Impl>()), m_Window(window) {
 }
 
 Renderer::~Renderer() = default;
 
 void Renderer::Init() {
-    try {
-        CreateInstance();
-        SetupDebugMessenger();
         CreateSurface();
         PickPhysicalDevice();
         CreateLogicalDevice();
@@ -134,10 +101,6 @@ void Renderer::Init() {
         CreateIndexBuffer();
         CreateCommandBuffers();
         CreateSyncObjects();
-    }
-    catch (const std::exception &e) {
-        ENGINE_CRITICAL("Failed to create a Vulkan instance: {}", e.what());
-    }
 }
 
 void Renderer::DrawFrame() {
@@ -368,83 +331,8 @@ static void CopyBuffer(vk::raii::Buffer &srcBuffer, vk::raii::Buffer &dstBuffer,
     queue.waitIdle();
 }
 
-void Renderer::CreateInstance() {
-    constexpr vk::ApplicationInfo appInfo{
-        .pApplicationName   = "Engine",
-        .applicationVersion = VK_MAKE_VERSION( 1, 0, 0 ),
-        .pEngineName        = "Engine",
-        .engineVersion      = VK_MAKE_VERSION( 1, 0, 0 ),
-        .apiVersion         = vk::ApiVersion14};
-
-    // Get the required layers
-    std::vector<char const*> requiredLayers;
-    if (enableValidationLayers) {
-        requiredLayers.assign(validationLayers.begin(), validationLayers.end());
-    }
-
-    // Check if the required layers are supported by the Vulkan implementation.
-    auto layerProperties = m_Impl->context.enumerateInstanceLayerProperties();
-    auto unsupportedLayerIt = std::ranges::find_if(requiredLayers,
-                                                       [&layerProperties](auto const &requiredLayer) {
-                                                           return std::ranges::none_of(layerProperties,
-                                                                [requiredLayer](auto const &layerProperty) { return strcmp(layerProperty.layerName, requiredLayer) == 0; });
-                                                       });
-    if (unsupportedLayerIt != requiredLayers.end()) {
-        throw std::runtime_error("Required layer not supported: " + std::string(*unsupportedLayerIt));
-    }
-
-    // Get the required extensions.
-    auto requiredExtensions = GetRequiredInstanceExtensions();
-
-    // Check if the required extensions are supported by the Vulkan implementation.
-    auto extensionProperties = m_Impl->context.enumerateInstanceExtensionProperties();
-    auto unsupportedPropertyIt =
-        std::ranges::find_if(requiredExtensions,
-                                [&extensionProperties](auto const &requiredExtension) {
-                                    return std::ranges::none_of(extensionProperties,
-                                                                [requiredExtension](auto const &extensionProperty) { return strcmp(extensionProperty.extensionName, requiredExtension) == 0; });
-                                });
-    if (unsupportedPropertyIt != requiredExtensions.end()) {
-        throw std::runtime_error("Required extension not supported: " + std::string(*unsupportedPropertyIt));
-    }
-
-    vk::InstanceCreateInfo createInfo{.pApplicationInfo        = &appInfo,
-                                      .enabledLayerCount       = static_cast<uint32_t>(requiredLayers.size()),
-                                      .ppEnabledLayerNames     = requiredLayers.data(),
-                                      .enabledExtensionCount   = static_cast<uint32_t>(requiredExtensions.size()),
-                                      .ppEnabledExtensionNames = requiredExtensions.data()};
-    m_Impl->instance = vk::raii::Instance(m_Impl->context, createInfo);
-}
-
-std::vector<const char*> Renderer::GetRequiredInstanceExtensions() {
-    uint32_t glfwExtensionCount = 0;
-    auto glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
-
-    std::vector extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
-    if (enableValidationLayers) {
-        extensions.push_back(vk::EXTDebugUtilsExtensionName);
-    }
-
-    return extensions;
-}
-
-void Renderer::SetupDebugMessenger() {
-    if (!enableValidationLayers) {
-        return;
-    }
-
-    vk::DebugUtilsMessageSeverityFlagsEXT severityFlags(vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning |
-                                                        vk::DebugUtilsMessageSeverityFlagBitsEXT::eError);
-    vk::DebugUtilsMessageTypeFlagsEXT     messageTypeFlags(
-        vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral | vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance | vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation);
-    vk::DebugUtilsMessengerCreateInfoEXT debugUtilsMessengerCreateInfoEXT{.messageSeverity = severityFlags,
-                                                                          .messageType     = messageTypeFlags,
-                                                                          .pfnUserCallback = &DebugCallback};
-    m_Impl->debugMessenger = m_Impl->instance.createDebugUtilsMessengerEXT(debugUtilsMessengerCreateInfoEXT);
-}
-
 void Renderer::PickPhysicalDevice() {
-    std::vector<vk::raii::PhysicalDevice> physicalDevices = m_Impl->instance.enumeratePhysicalDevices();
+    std::vector<vk::raii::PhysicalDevice> physicalDevices = m_Impl->vulkanInstance.GetHandle().enumeratePhysicalDevices();
     auto const                            devIter         = std::ranges::find_if(physicalDevices, [&](auto const &physicalDevice) { return IsDeviceSuitable(physicalDevice); });
     if (devIter == physicalDevices.end()) {
         throw std::runtime_error("failed to find a suitable GPU!");
@@ -496,10 +384,10 @@ void Renderer::CreateLogicalDevice() {
 
 void Renderer::CreateSurface() {
     VkSurfaceKHR       _surface;
-    if (glfwCreateWindowSurface(*m_Impl->instance, static_cast<GLFWwindow*>(m_Window.GetHandle()), nullptr, &_surface) != 0) {
+    if (glfwCreateWindowSurface(*m_Impl->vulkanInstance.GetHandle(), static_cast<GLFWwindow*>(m_Window.GetHandle()), nullptr, &_surface) != 0) {
         throw std::runtime_error("failed to create window surface!");
     }
-    m_Impl->surface = vk::raii::SurfaceKHR( m_Impl->instance, _surface);
+    m_Impl->surface = vk::raii::SurfaceKHR( m_Impl->vulkanInstance.GetHandle(), _surface);
 }
 
 void Renderer::CreateSwapChain() {

@@ -26,9 +26,6 @@ private:
 
     static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 
-    void CreateInstance();
-    std::vector<const char *> GetRequiredInstanceExtensions();
-    void SetupDebugMessenger();
     void PickPhysicalDevice();
     void CreateLogicalDevice();
     void CreateSurface();
