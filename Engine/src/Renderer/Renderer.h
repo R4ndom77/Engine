@@ -2,10 +2,8 @@
 
 #include <cstdint>
 #include <memory>
-#include <vector>
 
-#include "../Platform/Window.h"
-#include "Math/Vector.h"
+#include "Platform/Window.h"
 
 namespace Engine {
 

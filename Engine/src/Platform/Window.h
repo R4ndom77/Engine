@@ -3,8 +3,6 @@
 #include <string>
 #include <memory>
 
-#include <Math/Vector.h>
-
 namespace Engine {
 
 struct WindowAttributes {

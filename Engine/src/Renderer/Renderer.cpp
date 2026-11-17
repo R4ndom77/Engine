@@ -12,6 +12,8 @@
 #include <GLFW/glfw3.h>
 
 #include "Vulkan/VulkanInstance.h"
+#include "Vulkan/VulkanSurface.h"
+#include "Math/Vector.h"
 
 constexpr std::array<const char*, 1> requiredDeviceExtension = {
     vk::KHRSwapchainExtensionName
@@ -51,9 +53,11 @@ const std::vector<uint16_t> indices = {
 };
 
 struct Renderer::Impl {
-    VulkanInstance vulkanInstance;
+    explicit Impl(Window& window) : vulkanSurface(vulkanInstance.GetHandle(), window) {}
 
-    vk::raii::SurfaceKHR surface = nullptr;
+    VulkanInstance vulkanInstance;
+    VulkanSurface vulkanSurface;
+
     vk::raii::PhysicalDevice physicalDevice = nullptr;
     vk::raii::Device device = nullptr;
     uint32_t queueIndex = ~0;
@@ -84,13 +88,12 @@ void Renderer::SetFrameBufferResized(bool frameBufferResized) {
     m_Impl->framebufferResized = frameBufferResized;
 }
 
-Renderer::Renderer(Window& window) : m_Impl(std::make_unique<Impl>()), m_Window(window) {
+Renderer::Renderer(Window& window) : m_Impl(std::make_unique<Impl>(window)), m_Window(window) {
 }
 
 Renderer::~Renderer() = default;
 
 void Renderer::Init() {
-        CreateSurface();
         PickPhysicalDevice();
         CreateLogicalDevice();
         CreateSwapChain();
@@ -347,7 +350,7 @@ void Renderer::CreateLogicalDevice() {
     // get the first index into queueFamilyProperties which supports both graphics and present
     for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size(); qfpIndex++) {
         if ((queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics) &&
-            m_Impl->physicalDevice.getSurfaceSupportKHR(qfpIndex, * m_Impl->surface)) {
+            m_Impl->physicalDevice.getSurfaceSupportKHR(qfpIndex, * m_Impl->vulkanSurface.GetHandle())) {
             // found a queue family that supports both graphics and present
             m_Impl->queueIndex = qfpIndex;
             break;
@@ -382,26 +385,18 @@ void Renderer::CreateLogicalDevice() {
 	m_Impl->graphicsQueue = vk::raii::Queue(m_Impl->device, m_Impl->queueIndex, 0);
 }
 
-void Renderer::CreateSurface() {
-    VkSurfaceKHR       _surface;
-    if (glfwCreateWindowSurface(*m_Impl->vulkanInstance.GetHandle(), static_cast<GLFWwindow*>(m_Window.GetHandle()), nullptr, &_surface) != 0) {
-        throw std::runtime_error("failed to create window surface!");
-    }
-    m_Impl->surface = vk::raii::SurfaceKHR( m_Impl->vulkanInstance.GetHandle(), _surface);
-}
-
 void Renderer::CreateSwapChain() {
-    vk::SurfaceCapabilitiesKHR surfaceCapabilities = m_Impl->physicalDevice.getSurfaceCapabilitiesKHR( *m_Impl->surface );
+    vk::SurfaceCapabilitiesKHR surfaceCapabilities = m_Impl->physicalDevice.getSurfaceCapabilitiesKHR( *m_Impl->vulkanSurface.GetHandle() );
     m_Impl->swapChainExtent = ChooseSwapExtent(surfaceCapabilities, m_Window);
     uint32_t minImageCount = ChooseSwapMinImageCount(surfaceCapabilities);
 
-    std::vector<vk::SurfaceFormatKHR> availableFormats = m_Impl->physicalDevice.getSurfaceFormatsKHR(*m_Impl->surface);
+    std::vector<vk::SurfaceFormatKHR> availableFormats = m_Impl->physicalDevice.getSurfaceFormatsKHR(*m_Impl->vulkanSurface.GetHandle());
     m_Impl->swapChainSurfaceFormat = ChooseSwapSurfaceFormat(availableFormats);
 
-    std::vector<vk::PresentModeKHR> availablePresentModes = m_Impl->physicalDevice.getSurfacePresentModesKHR(*m_Impl->surface);
+    std::vector<vk::PresentModeKHR> availablePresentModes = m_Impl->physicalDevice.getSurfacePresentModesKHR(*m_Impl->vulkanSurface.GetHandle());
     vk::PresentModeKHR              presentMode           = ChooseSwapPresentMode(availablePresentModes);
 
-    vk::SwapchainCreateInfoKHR swapChainCreateInfo{.surface          = *m_Impl->surface,
+    vk::SwapchainCreateInfoKHR swapChainCreateInfo{.surface          = *m_Impl->vulkanSurface.GetHandle(),
                                                    .minImageCount    = minImageCount,
                                                    .imageFormat      = m_Impl->swapChainSurfaceFormat.format,
                                                    .imageColorSpace  = m_Impl->swapChainSurfaceFormat.colorSpace,
