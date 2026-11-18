@@ -16,6 +16,7 @@ add_library(Engine SHARED
         src/Renderer/Vulkan/VulkanSurface.cpp
         src/Renderer/Vulkan/VulkanConfig.h
         src/Core/Assert.h
+        src/Renderer/Vulkan/VulkanDevice.cpp
 )
 add_library(Engine::Engine ALIAS Engine)
 

@@ -13,6 +13,7 @@
 
 #include "Vulkan/VulkanInstance.h"
 #include "Vulkan/VulkanSurface.h"
+#include "Vulkan/VulkanDevice.h"
 #include "Math/Vector.h"
 
 constexpr std::array<const char*, 1> requiredDeviceExtension = {
@@ -53,15 +54,12 @@ const std::vector<uint16_t> indices = {
 };
 
 struct Renderer::Impl {
-    explicit Impl(Window& window) : vulkanSurface(vulkanInstance.GetHandle(), window) {}
+    explicit Impl(Window& window) : vulkanSurface(vulkanInstance.GetHandle(), window), vulkanDevice(vulkanInstance, vulkanSurface) {}
 
     VulkanInstance vulkanInstance;
     VulkanSurface vulkanSurface;
+    VulkanDevice vulkanDevice;
 
-    vk::raii::PhysicalDevice physicalDevice = nullptr;
-    vk::raii::Device device = nullptr;
-    uint32_t queueIndex = ~0;
-    vk::raii::Queue graphicsQueue = nullptr;
     vk::raii::SwapchainKHR swapChain = nullptr;
     std::vector<vk::Image> swapChainImages;
     vk::SurfaceFormatKHR swapChainSurfaceFormat;
@@ -73,7 +71,6 @@ struct Renderer::Impl {
     vk::raii::DeviceMemory vertexBufferMemory = nullptr;
     vk::raii::Buffer indexBuffer = nullptr;
     vk::raii::DeviceMemory indexBufferMemory = nullptr;
-    vk::raii::CommandPool commandPool = nullptr;
 
     std::vector<vk::raii::CommandBuffer> commandBuffers;
     std::vector<vk::raii::Semaphore> presentCompleteSemaphores;
@@ -94,12 +91,9 @@ Renderer::Renderer(Window& window) : m_Impl(std::make_unique<Impl>(window)), m_W
 Renderer::~Renderer() = default;
 
 void Renderer::Init() {
-        PickPhysicalDevice();
-        CreateLogicalDevice();
         CreateSwapChain();
         CreateImageViews();
         CreateGraphicsPipeline();
-        CreateCommandPool();
         CreateVertexBuffer();
         CreateIndexBuffer();
         CreateCommandBuffers();
@@ -107,7 +101,7 @@ void Renderer::Init() {
 }
 
 void Renderer::DrawFrame() {
-    auto fenceResult = m_Impl->device.waitForFences(*m_Impl->inFlightFences[m_Impl->frameIndex], vk::True, UINT64_MAX);
+    auto fenceResult = m_Impl->vulkanDevice.GetHandle().waitForFences(*m_Impl->inFlightFences[m_Impl->frameIndex], vk::True, UINT64_MAX);
     if (fenceResult != vk::Result::eSuccess)
     {
         throw std::runtime_error("failed to wait for fence!");
@@ -126,7 +120,7 @@ void Renderer::DrawFrame() {
         throw std::runtime_error("failed to acquire swap chain image!");
     }
 
-    m_Impl->device.resetFences(*m_Impl->inFlightFences[m_Impl->frameIndex]);
+    m_Impl->vulkanDevice.GetHandle().resetFences(*m_Impl->inFlightFences[m_Impl->frameIndex]);
 
 
     RecordCommandBuffer(imageIndex);
@@ -140,14 +134,14 @@ void Renderer::DrawFrame() {
                                       .signalSemaphoreCount = 1,
                                       .pSignalSemaphores    = &*m_Impl->renderFinishedSemaphores[imageIndex]};
 
-    m_Impl->graphicsQueue.submit(submitInfo, *m_Impl->inFlightFences[m_Impl->frameIndex]);
+    m_Impl->vulkanDevice.GetGraphicsQueue().submit(submitInfo, *m_Impl->inFlightFences[m_Impl->frameIndex]);
 
     const vk::PresentInfoKHR presentInfoKHR{.waitSemaphoreCount = 1,
                                                 .pWaitSemaphores    = &*m_Impl->renderFinishedSemaphores[imageIndex],
                                                 .swapchainCount     = 1,
                                                 .pSwapchains        = &*m_Impl->swapChain,
                                                 .pImageIndices      = &imageIndex};
-    result = m_Impl->graphicsQueue.presentKHR(presentInfoKHR);
+    result = m_Impl->vulkanDevice.GetGraphicsQueue().presentKHR(presentInfoKHR);
     // Due to VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS being defined, eErrorOutOfDateKHR can be checked as a result
     // here and does not need to be caught by an exception.
     if ((result == vk::Result::eSuboptimalKHR) || (result == vk::Result::eErrorOutOfDateKHR) || m_Impl->framebufferResized)
@@ -164,39 +158,8 @@ void Renderer::DrawFrame() {
 }
 
 void Renderer::Shutdown() {
-    m_Impl->device.waitIdle();
+    m_Impl->vulkanDevice.WaitIdle();
     CleanupSwapChain();
-}
-
-static bool IsDeviceSuitable(vk::raii::PhysicalDevice const &physicalDevice)
-{
-    // Check if the physicalDevice supports the Vulkan 1.3 API version
-    bool supportsVulkan1_3 = physicalDevice.getProperties().apiVersion >= vk::ApiVersion13;
-
-    // Check if any of the queue families support graphics operations
-    auto queueFamilies    = physicalDevice.getQueueFamilyProperties();
-    bool supportsGraphics = std::ranges::any_of(queueFamilies, [](auto const &qfp) { return !!(qfp.queueFlags & vk::QueueFlagBits::eGraphics); });
-
-    // Check if all required physicalDevice extensions are available
-    auto availableDeviceExtensions = physicalDevice.enumerateDeviceExtensionProperties();
-    bool supportsAllRequiredExtensions =
-        std::ranges::all_of(requiredDeviceExtension,
-        [&availableDeviceExtensions](auto const &requiredDeviceExtension) {
-            return std::ranges::any_of(availableDeviceExtensions,
-            [requiredDeviceExtension](auto const &availableDeviceExtension) { return strcmp(availableDeviceExtension.extensionName, requiredDeviceExtension) == 0; });
-    });
-
-    // Check if the physicalDevice supports the required features
-    auto features = physicalDevice.template getFeatures2<vk::PhysicalDeviceFeatures2,
-		                                                                 vk::PhysicalDeviceVulkan11Features,
-		                                                                 vk::PhysicalDeviceVulkan13Features,
-		                                                                 vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
-    bool supportsRequiredFeatures = features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
-		                            features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
-		                            features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
-
-    // Return true if the physicalDevice meets all the criteria
-    return supportsVulkan1_3 && supportsGraphics && supportsAllRequiredExtensions && supportsRequiredFeatures;
 }
 
 static vk::SurfaceFormatKHR ChooseSwapSurfaceFormat(const std::vector<vk::SurfaceFormatKHR>& availableFormats) {
@@ -298,102 +261,33 @@ static void TransitionImageLayout(
     commandBuffer.pipelineBarrier2(dependency_info);
 }
 
-static uint32_t FindMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags properties, vk::raii::PhysicalDevice &physicalDevice) {
-    vk::PhysicalDeviceMemoryProperties memProperties = physicalDevice.getMemoryProperties();
-
-    for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++)
-    {
-        if ((typeFilter & (1 << i)) && (memProperties.memoryTypes[i].propertyFlags & properties) == properties)
-        {
-            return i;
-        }
-    }
-
-    throw std::runtime_error("failed to find suitable memory type!");
-}
-
-static std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> CreateBuffer(vk::DeviceSize size, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties, vk::raii::Device &device, vk::raii::PhysicalDevice &physicalDevice)
+static std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> CreateBuffer(vk::DeviceSize size, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties, VulkanDevice &device)
 {
     vk::BufferCreateInfo   bufferInfo{.size = size, .usage = usage, .sharingMode = vk::SharingMode::eExclusive};
-    vk::raii::Buffer       buffer          = vk::raii::Buffer(device, bufferInfo);
+    vk::raii::Buffer       buffer          = vk::raii::Buffer(device.GetHandle(), bufferInfo);
     vk::MemoryRequirements memRequirements = buffer.getMemoryRequirements();
-    vk::MemoryAllocateInfo allocInfo{.allocationSize = memRequirements.size, .memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, properties, physicalDevice)};
-    vk::raii::DeviceMemory bufferMemory = vk::raii::DeviceMemory(device, allocInfo);
+    vk::MemoryAllocateInfo allocInfo{.allocationSize = memRequirements.size, .memoryTypeIndex = device.FindMemoryType(memRequirements.memoryTypeBits, properties)};
+    vk::raii::DeviceMemory bufferMemory = vk::raii::DeviceMemory(device.GetHandle(), allocInfo);
     buffer.bindMemory(*bufferMemory, 0);
     return {std::move(buffer), std::move(bufferMemory)};
 }
 
-static void CopyBuffer(vk::raii::Buffer &srcBuffer, vk::raii::Buffer &dstBuffer, vk::DeviceSize size, vk::raii::CommandPool &commandPool, vk::raii::Device &device, vk::raii::Queue &queue)
+static void CopyBuffer(vk::raii::Buffer &srcBuffer, vk::raii::Buffer &dstBuffer, vk::DeviceSize size, VulkanDevice &device)
 {
-    vk::CommandBufferAllocateInfo allocInfo{.commandPool = commandPool, .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = 1};
-    vk::raii::CommandBuffer       commandCopyBuffer = std::move(device.allocateCommandBuffers(allocInfo).front());
-    commandCopyBuffer.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
-    commandCopyBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size));
-    commandCopyBuffer.end();
-    queue.submit(vk::SubmitInfo{.commandBufferCount = 1, .pCommandBuffers = &*commandCopyBuffer}, nullptr);
-    queue.waitIdle();
-}
-
-void Renderer::PickPhysicalDevice() {
-    std::vector<vk::raii::PhysicalDevice> physicalDevices = m_Impl->vulkanInstance.GetHandle().enumeratePhysicalDevices();
-    auto const                            devIter         = std::ranges::find_if(physicalDevices, [&](auto const &physicalDevice) { return IsDeviceSuitable(physicalDevice); });
-    if (devIter == physicalDevices.end()) {
-        throw std::runtime_error("failed to find a suitable GPU!");
-    }
-    m_Impl->physicalDevice = *devIter;
-}
-
-void Renderer::CreateLogicalDevice() {
-    // find the index of the first queue family that supports graphics
-    std::vector<vk::QueueFamilyProperties> queueFamilyProperties = m_Impl->physicalDevice.getQueueFamilyProperties();
-
-    // get the first index into queueFamilyProperties which supports both graphics and present
-    for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size(); qfpIndex++) {
-        if ((queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics) &&
-            m_Impl->physicalDevice.getSurfaceSupportKHR(qfpIndex, * m_Impl->vulkanSurface.GetHandle())) {
-            // found a queue family that supports both graphics and present
-            m_Impl->queueIndex = qfpIndex;
-            break;
-        }
-    }
-    if (m_Impl->queueIndex == ~0) {
-        throw std::runtime_error("Could not find a queue for graphics and present -> terminating");
-    }
-
-    // query for Vulkan 1.3 features
-    vk::StructureChain<vk::PhysicalDeviceFeatures2,
-                       vk::PhysicalDeviceVulkan11Features,
-		               vk::PhysicalDeviceVulkan13Features,
-		               vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>
-    featureChain = {
-		        {},                                    // vk::PhysicalDeviceFeatures2
-		        {.shaderDrawParameters = true},        // vk::PhysicalDeviceVulkan11Features
-                {.synchronization2 = true, .dynamicRendering = true},   // vk::PhysicalDeviceVulkan13Features
-		        {.extendedDynamicState = true}         // vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
-    };
-
-    // create a Device
-    float                     queuePriority = 0.5f;
-    vk::DeviceQueueCreateInfo deviceQueueCreateInfo{.queueFamilyIndex   = m_Impl->queueIndex, .queueCount = 1, .pQueuePriorities = &queuePriority};
-    vk::DeviceCreateInfo      deviceCreateInfo{.pNext                   = &featureChain.get<vk::PhysicalDeviceFeatures2>(),
-		                                       .queueCreateInfoCount    = 1,
-		                                       .pQueueCreateInfos       = &deviceQueueCreateInfo,
-		                                       .enabledExtensionCount   = static_cast<uint32_t>(requiredDeviceExtension.size()),
-		                                       .ppEnabledExtensionNames = requiredDeviceExtension.data()};
-
-	m_Impl->device        = vk::raii::Device(m_Impl->physicalDevice, deviceCreateInfo);
-	m_Impl->graphicsQueue = vk::raii::Queue(m_Impl->device, m_Impl->queueIndex, 0);
+    device.ImmediateSubmit([&](const vk::raii::CommandBuffer& cmd) {
+        cmd.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size));
+    });
 }
 
 void Renderer::CreateSwapChain() {
-    vk::SurfaceCapabilitiesKHR surfaceCapabilities = m_Impl->physicalDevice.getSurfaceCapabilitiesKHR( *m_Impl->vulkanSurface.GetHandle() );
+    vk::SurfaceCapabilitiesKHR surfaceCapabilities = m_Impl->vulkanDevice.GetPhysicalDevice().getSurfaceCapabilitiesKHR( *m_Impl->vulkanSurface.GetHandle() );
     m_Impl->swapChainExtent = ChooseSwapExtent(surfaceCapabilities, m_Window);
     uint32_t minImageCount = ChooseSwapMinImageCount(surfaceCapabilities);
 
-    std::vector<vk::SurfaceFormatKHR> availableFormats = m_Impl->physicalDevice.getSurfaceFormatsKHR(*m_Impl->vulkanSurface.GetHandle());
+    std::vector<vk::SurfaceFormatKHR> availableFormats = m_Impl->vulkanDevice.GetPhysicalDevice().getSurfaceFormatsKHR(*m_Impl->vulkanSurface.GetHandle());
     m_Impl->swapChainSurfaceFormat = ChooseSwapSurfaceFormat(availableFormats);
 
-    std::vector<vk::PresentModeKHR> availablePresentModes = m_Impl->physicalDevice.getSurfacePresentModesKHR(*m_Impl->vulkanSurface.GetHandle());
+    std::vector<vk::PresentModeKHR> availablePresentModes = m_Impl->vulkanDevice.GetPhysicalDevice().getSurfacePresentModesKHR(*m_Impl->vulkanSurface.GetHandle());
     vk::PresentModeKHR              presentMode           = ChooseSwapPresentMode(availablePresentModes);
 
     vk::SwapchainCreateInfoKHR swapChainCreateInfo{.surface          = *m_Impl->vulkanSurface.GetHandle(),
@@ -409,7 +303,7 @@ void Renderer::CreateSwapChain() {
                                                    .presentMode      = presentMode,
                                                    .clipped          = true};
 
-    m_Impl->swapChain = vk::raii::SwapchainKHR(m_Impl->device, swapChainCreateInfo);
+    m_Impl->swapChain = vk::raii::SwapchainKHR(m_Impl->vulkanDevice.GetHandle(), swapChainCreateInfo);
     m_Impl->swapChainImages = m_Impl->swapChain.getImages();
 }
 
@@ -422,12 +316,12 @@ void Renderer::CreateImageViews() {
     for (auto &image : m_Impl->swapChainImages)
     {
         imageViewCreateInfo.image = image;
-        m_Impl->swapChainImageViews.emplace_back(m_Impl->device, imageViewCreateInfo);
+        m_Impl->swapChainImageViews.emplace_back(m_Impl->vulkanDevice.GetHandle(), imageViewCreateInfo);
     }
 }
 
 void Renderer::CreateGraphicsPipeline() {
-    vk::raii::ShaderModule shaderModule = CreateShaderModule(ReadFile(GetExecutableDir() / "shaders" / "Triangle.spv"), m_Impl->device);
+    vk::raii::ShaderModule shaderModule = CreateShaderModule(ReadFile(GetExecutableDir() / "shaders" / "Triangle.spv"), m_Impl->vulkanDevice.GetHandle());
 
     vk::PipelineShaderStageCreateInfo vertShaderStageInfo{.stage = vk::ShaderStageFlagBits::eVertex, .module = shaderModule, .pName = "vertMain"};
     vk::PipelineShaderStageCreateInfo fragShaderStageInfo{.stage = vk::ShaderStageFlagBits::eFragment, .module = shaderModule, .pName = "fragMain"};
@@ -464,7 +358,7 @@ void Renderer::CreateGraphicsPipeline() {
     vk::PipelineDynamicStateCreateInfo dynamicState{.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size()), .pDynamicStates = dynamicStates.data()};
 
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo{.setLayoutCount = 0, .pushConstantRangeCount = 0};
-    m_Impl->pipelineLayout = vk::raii::PipelineLayout(m_Impl->device, pipelineLayoutInfo);
+    m_Impl->pipelineLayout = vk::raii::PipelineLayout(m_Impl->vulkanDevice.GetHandle(), pipelineLayoutInfo);
 
     vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo> pipelineCreateInfoChain = {
         {.stageCount          = 2,
@@ -480,18 +374,12 @@ void Renderer::CreateGraphicsPipeline() {
          .renderPass          = nullptr},
         {.colorAttachmentCount = 1, .pColorAttachmentFormats = &m_Impl->swapChainSurfaceFormat.format}};
 
-    m_Impl->graphicsPipeline = vk::raii::Pipeline(m_Impl->device, nullptr, pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>());
-}
-
-void Renderer::CreateCommandPool() {
-    vk::CommandPoolCreateInfo poolInfo{.flags            = vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
-                                       .queueFamilyIndex = m_Impl->queueIndex};
-    m_Impl->commandPool = vk::raii::CommandPool(m_Impl->device, poolInfo);
+    m_Impl->graphicsPipeline = vk::raii::Pipeline(m_Impl->vulkanDevice.GetHandle(), nullptr, pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>());
 }
 
 void Renderer::CreateCommandBuffers() {
-    vk::CommandBufferAllocateInfo allocInfo{.commandPool = m_Impl->commandPool, .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = MAX_FRAMES_IN_FLIGHT};
-    m_Impl->commandBuffers = vk::raii::CommandBuffers( m_Impl->device, allocInfo );
+    vk::CommandBufferAllocateInfo allocInfo{.commandPool = m_Impl->vulkanDevice.GetCommandPool(), .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = MAX_FRAMES_IN_FLIGHT};
+    m_Impl->commandBuffers = vk::raii::CommandBuffers( m_Impl->vulkanDevice.GetHandle(), allocInfo );
 }
 
 void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
@@ -570,13 +458,13 @@ void Renderer::CreateSyncObjects() {
 
     for (size_t i = 0; i < m_Impl->swapChainImages.size(); i++)
     {
-        m_Impl->renderFinishedSemaphores.emplace_back(m_Impl->device, vk::SemaphoreCreateInfo());
+        m_Impl->renderFinishedSemaphores.emplace_back(m_Impl->vulkanDevice.GetHandle(), vk::SemaphoreCreateInfo());
     }
 
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++)
     {
-        m_Impl->presentCompleteSemaphores.emplace_back(m_Impl->device, vk::SemaphoreCreateInfo());
-        m_Impl->inFlightFences.emplace_back(m_Impl->device, vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled});
+        m_Impl->presentCompleteSemaphores.emplace_back(m_Impl->vulkanDevice.GetHandle(), vk::SemaphoreCreateInfo());
+        m_Impl->inFlightFences.emplace_back(m_Impl->vulkanDevice.GetHandle(), vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled});
     }
 }
 
@@ -598,7 +486,7 @@ void Renderer::RecreateSwapChain()
         return;
     }
 
-    m_Impl->device.waitIdle();
+    m_Impl->vulkanDevice.WaitIdle();
 
     CleanupSwapChain();
 
@@ -611,16 +499,16 @@ void Renderer::CreateVertexBuffer()
     vk::DeviceSize bufferSize = sizeof(vertices[0]) * vertices.size();
 
     auto [stagingBuffer, stagingBufferMemory] =
-        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent, m_Impl->device, m_Impl->physicalDevice);
+        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent, m_Impl->vulkanDevice);
 
     void *dataStaging = stagingBufferMemory.mapMemory(0, bufferSize);
     memcpy(dataStaging, vertices.data(), bufferSize);
     stagingBufferMemory.unmapMemory();
 
     std::tie(m_Impl->vertexBuffer, m_Impl->vertexBufferMemory) =
-      CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal, m_Impl->device, m_Impl->physicalDevice);
+      CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal, m_Impl->vulkanDevice);
 
-    CopyBuffer(stagingBuffer, m_Impl->vertexBuffer, bufferSize, m_Impl->commandPool, m_Impl->device, m_Impl->graphicsQueue);
+    CopyBuffer(stagingBuffer, m_Impl->vertexBuffer, bufferSize, m_Impl->vulkanDevice);
 }
 
 void Renderer::CreateIndexBuffer()
@@ -628,16 +516,16 @@ void Renderer::CreateIndexBuffer()
     vk::DeviceSize bufferSize = sizeof(indices[0]) * indices.size();
 
     auto [stagingBuffer, stagingBufferMemory] =
-        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent, m_Impl->device, m_Impl->physicalDevice);
+        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent, m_Impl->vulkanDevice);
 
     void *data = stagingBufferMemory.mapMemory(0, bufferSize);
     memcpy(data, indices.data(), (size_t) bufferSize);
     stagingBufferMemory.unmapMemory();
 
     std::tie(m_Impl->indexBuffer, m_Impl->indexBufferMemory) =
-        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal, m_Impl->device, m_Impl->physicalDevice);
+        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal, m_Impl->vulkanDevice);
 
-    CopyBuffer(stagingBuffer, m_Impl->indexBuffer, bufferSize, m_Impl->commandPool, m_Impl->device, m_Impl->graphicsQueue);
+    CopyBuffer(stagingBuffer, m_Impl->indexBuffer, bufferSize, m_Impl->vulkanDevice);
 }
 
 }

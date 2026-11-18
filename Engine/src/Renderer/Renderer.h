@@ -24,12 +24,8 @@ private:
 
     static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 
-    void PickPhysicalDevice();
-    void CreateLogicalDevice();
-    void CreateSurface();
     void CreateSwapChain();
     void CreateImageViews();
-    void CreateCommandPool();
     void CreateCommandBuffers();
     void CreateGraphicsPipeline();
     void CreateSyncObjects();

@@ -8,10 +8,6 @@ static const std::vector<char const*> validationLayers = {
     "VK_LAYER_KHRONOS_validation"
 };
 
-static constexpr std::array<const char*, 1> requiredDeviceExtension = {
-    vk::KHRSwapchainExtensionName
-};
-
 namespace Engine {
 
 static VKAPI_ATTR vk::Bool32 VKAPI_CALL DebugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
