@@ -14,7 +14,6 @@ public:
 
     void Init();
     void DrawFrame();
-    void Shutdown();
 
     void SetFrameBufferResized(bool frameBufferResized);
 private:
@@ -24,8 +23,6 @@ private:
 
     static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 
-    void CreateSwapChain();
-    void CreateImageViews();
     void CreateCommandBuffers();
     void CreateGraphicsPipeline();
     void CreateSyncObjects();
@@ -33,7 +30,6 @@ private:
     void CreateIndexBuffer();
 
     void RecreateSwapChain();
-    void CleanupSwapChain();
 
     void RecordCommandBuffer(uint32_t imageIndex);
 };

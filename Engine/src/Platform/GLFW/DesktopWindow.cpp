@@ -23,8 +23,10 @@ DesktopWindow::~DesktopWindow() {
     glfwDestroyWindow(m_Window);
 }
 
-void DesktopWindow::GetFramebufferSize(int &width, int &height) {
+Window::FrameBufferSize DesktopWindow::GetFramebufferSize() {
+    int width, height;
     glfwGetFramebufferSize(m_Window, &width, &height);
+    return {.Width = static_cast<uint32_t>(width), .Height = static_cast<uint32_t>(height) };
 }
 
 bool DesktopWindow::ShouldClose() {

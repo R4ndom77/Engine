@@ -12,7 +12,7 @@ public:
     DesktopWindow(const WindowAttributes& attributes);
     ~DesktopWindow() override;
 
-    void GetFramebufferSize(int &width, int &height) override;
+    FrameBufferSize GetFramebufferSize() override;
     bool ShouldClose() override;
 
     void* GetHandle() const override { return m_Window; }

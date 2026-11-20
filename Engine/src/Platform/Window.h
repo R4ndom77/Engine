@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <memory>
 
@@ -12,9 +13,13 @@ struct WindowAttributes {
 
 class Window {
 public:
+    struct FrameBufferSize {
+        uint32_t Width, Height;
+    };
+
     virtual ~Window() = default;
 
-    virtual void GetFramebufferSize(int &width, int &height) = 0;
+    virtual FrameBufferSize GetFramebufferSize() = 0;
     virtual bool ShouldClose() = 0;
 
     virtual void* GetHandle() const = 0;

@@ -41,18 +41,10 @@ int Run() {
         Math::Vec2 Vector{1.0f, 2.0f};
         ENGINE_DEBUG("x={}", Vector.x);
 
-        bool first = true;
         while (!glfwWindowShouldClose(static_cast<GLFWwindow*>(window->GetHandle()))) {
             glfwPollEvents();
             renderer->DrawFrame();
-
-            //Prevent WM from overriding window size
-            if (first) {
-                glfwSetWindowSize(static_cast<GLFWwindow*>(window->GetHandle()), 800, 600);
-                first = false;
-            }
         }
-        renderer->Shutdown();
         delete renderer;
     }
     catch (const std::exception &e) {
