@@ -2,7 +2,6 @@
 
 #include "Platform/Window.h"
 
-#define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 
 namespace Engine {
@@ -12,8 +11,10 @@ public:
     DesktopWindow(const WindowAttributes& attributes);
     ~DesktopWindow() override;
 
-    FrameBufferSize GetFramebufferSize() override;
-    bool ShouldClose() override;
+    [[nodiscard]] FrameBufferSize GetFramebufferSize() const override;
+    [[nodiscard]] bool ShouldClose() const override;
+    void PollEvents() override;
+    void WaitEvents() override;
 
     void* GetHandle() const override { return m_Window; }
 private:

@@ -19,8 +19,10 @@ public:
 
     virtual ~Window() = default;
 
-    virtual FrameBufferSize GetFramebufferSize() = 0;
-    virtual bool ShouldClose() = 0;
+    [[nodiscard]] virtual FrameBufferSize GetFramebufferSize() const = 0;
+    [[nodiscard]] virtual bool ShouldClose() const = 0;
+    virtual void PollEvents() = 0;
+    virtual void WaitEvents() = 0;
 
     virtual void* GetHandle() const = 0;
     [[nodiscard]] static std::unique_ptr<Window> Create(const WindowAttributes& attributes);

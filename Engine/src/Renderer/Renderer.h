@@ -14,22 +14,18 @@ public:
 
     void Init();
     void DrawFrame();
-
-    void SetFrameBufferResized(bool frameBufferResized);
 private:
     struct Impl;
     std::unique_ptr<Impl> m_Impl;
     Window& m_Window;
 
-    static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
+    static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
-    void CreateCommandBuffers();
     void CreateGraphicsPipeline();
-    void CreateSyncObjects();
     void CreateVertexBuffer();
     void CreateIndexBuffer();
 
-    void RecreateSwapChain();
+    void RecreateSwapchain(Window::FrameBufferSize size);
 
     void RecordCommandBuffer(uint32_t imageIndex);
 };

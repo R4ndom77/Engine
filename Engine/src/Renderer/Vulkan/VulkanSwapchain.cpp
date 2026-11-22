@@ -1,8 +1,10 @@
 #include "VulkanSwapchain.h"
 
+#include "Engine/Log.h"
+
 namespace Engine {
 
-VulkanSwapchain::VulkanSwapchain(VulkanDevice& device, VulkanSurface& surface, vk::Extent2D extent) : m_Device(device), m_Surface(surface) {
+VulkanSwapchain::VulkanSwapchain(const VulkanDevice& device, const VulkanSurface& surface, vk::Extent2D extent) : m_Device(device), m_Surface(surface) {
     Create(extent);
 }
 
@@ -84,11 +86,43 @@ void VulkanSwapchain::Create(vk::Extent2D extent) {
         imageViewCreateInfo.image = image;
         m_SwapchainImageViews.emplace_back(m_Device.GetHandle(), imageViewCreateInfo);
     }
+
+    for (size_t i = 0; i < m_SwapchainImages.size(); i++)
+    {
+        m_RenderFinishedSemaphores.emplace_back(m_Device.GetHandle(), vk::SemaphoreCreateInfo());
+    }
+    ENGINE_DEBUG("Window Resized: {}, {}", m_SwapchainExtent.width, m_SwapchainExtent.height);
+}
+
+std::optional<uint32_t> VulkanSwapchain::AcquireNextImage(const vk::raii::Semaphore &imageAvailable) {
+    auto [result, imageIndex] = m_Swapchain.acquireNextImage(UINT64_MAX, *imageAvailable, nullptr);
+
+    if (result == vk::Result::eErrorOutOfDateKHR)
+    {
+        return std::nullopt;
+    }
+    if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR)
+    {
+        throw std::runtime_error("failed to acquire swap chain image!");
+    }
+    return imageIndex;
+}
+
+bool VulkanSwapchain::Present(uint32_t imageIndex) {
+    const vk::PresentInfoKHR presentInfoKHR{.waitSemaphoreCount = 1,
+                                                .pWaitSemaphores    = &*m_RenderFinishedSemaphores[imageIndex],
+                                                .swapchainCount     = 1,
+                                                .pSwapchains        = &*m_Swapchain,
+                                                .pImageIndices      = &imageIndex};
+    auto result = m_Device.GetGraphicsQueue().presentKHR(presentInfoKHR);
+
+    return result == vk::Result::eSuccess;
 }
 
 void VulkanSwapchain::CleanupSwapChain()
 {
     m_SwapchainImageViews.clear();
+    m_RenderFinishedSemaphores.clear();
     m_Swapchain = nullptr;
 }
 

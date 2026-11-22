@@ -9,17 +9,9 @@
 
 namespace Engine {
 
-//Temp
-Renderer *renderer = nullptr;
-
 static void ErrorCallback(int error, const char* description)
 {
     ENGINE_ERROR("GLFW Error:  {}", description);
-}
-
-static void FramebufferResizeCallback(GLFWwindow* window, int width, int height)
-{
-    renderer->SetFrameBufferResized(true);
 }
 
 int Run() {
@@ -33,19 +25,24 @@ int Run() {
 
     try {
         std::unique_ptr<Window> window = Window::Create({.Width = 800, .Height = 600, .Title = "Engine"});
-        glfwSetFramebufferSizeCallback(static_cast<GLFWwindow*>(window->GetHandle()), FramebufferResizeCallback);
 
-        renderer = new Renderer(*window);
-        renderer->Init();
+        Renderer renderer = {*window};
+        renderer.Init();
 
         Math::Vec2 Vector{1.0f, 2.0f};
         ENGINE_DEBUG("x={}", Vector.x);
 
-        while (!glfwWindowShouldClose(static_cast<GLFWwindow*>(window->GetHandle()))) {
-            glfwPollEvents();
-            renderer->DrawFrame();
+        while (!window->ShouldClose()) {
+            Window::FrameBufferSize size = window->GetFramebufferSize();
+
+            if (size.Width == 0 || size.Height == 0) {
+                window->WaitEvents();
+            }
+            else {
+                window->PollEvents();
+            }
+            renderer.DrawFrame();
         }
-        delete renderer;
     }
     catch (const std::exception &e) {
         ENGINE_CRITICAL("Error: {}", e.what());

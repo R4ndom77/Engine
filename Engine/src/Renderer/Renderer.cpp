@@ -6,15 +6,14 @@
 #include <stdexcept>
 #include <fstream>
 #include <filesystem>
-
 #include <vulkan/vulkan_raii.hpp>
-#define GLFW_INCLUDE_VULKAN
-#include <GLFW/glfw3.h>
 
 #include "Vulkan/VulkanInstance.h"
 #include "Vulkan/VulkanSurface.h"
 #include "Vulkan/VulkanDevice.h"
 #include "Math/Vector.h"
+#include "Platform/Window.h"
+#include "Vulkan/VulkanFrame.h"
 #include "Vulkan/VulkanSwapchain.h"
 
 namespace Engine {
@@ -53,12 +52,21 @@ static vk::Extent2D ToExtent2D(Window::FrameBufferSize frameBufferSize) {
 
 struct Renderer::Impl {
     explicit Impl(Window& window)
-        : vulkanSurface(vulkanInstance.GetHandle(), window), vulkanDevice(vulkanInstance, vulkanSurface), vulkanSwapchain(vulkanDevice, vulkanSurface, ToExtent2D(window.GetFramebufferSize())) {}
+        : vulkanSurface(vulkanInstance.GetHandle(), window),
+          vulkanDevice(vulkanInstance, vulkanSurface),
+          vulkanSwapchain(vulkanDevice, vulkanSurface, ToExtent2D(window.GetFramebufferSize())),
+          previousFramebufferSize(window.GetFramebufferSize()) {
+
+        for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+            vulkanFrames.emplace_back(vulkanDevice);
+        }
+    }
 
     VulkanInstance vulkanInstance;
     VulkanSurface vulkanSurface;
     VulkanDevice vulkanDevice;
     VulkanSwapchain vulkanSwapchain;
+    std::vector<VulkanFrame> vulkanFrames;
 
     vk::raii::PipelineLayout pipelineLayout = nullptr;
     vk::raii::Pipeline graphicsPipeline = nullptr;
@@ -67,18 +75,12 @@ struct Renderer::Impl {
     vk::raii::Buffer indexBuffer = nullptr;
     vk::raii::DeviceMemory indexBufferMemory = nullptr;
 
-    std::vector<vk::raii::CommandBuffer> commandBuffers;
-    std::vector<vk::raii::Semaphore> presentCompleteSemaphores;
-    std::vector<vk::raii::Semaphore> renderFinishedSemaphores;
-    std::vector<vk::raii::Fence> inFlightFences;
-
     uint32_t frameIndex = 0;
-    bool framebufferResized = false;
-};
+    Window::FrameBufferSize previousFramebufferSize;
 
-void Renderer::SetFrameBufferResized(bool frameBufferResized) {
-    m_Impl->framebufferResized = frameBufferResized;
-}
+    VulkanFrame& GetCurrentFrame() { return vulkanFrames[frameIndex]; }
+    void AdvanceFrame() { frameIndex = (frameIndex + 1) % MAX_FRAMES_IN_FLIGHT; }
+};
 
 Renderer::Renderer(Window& window) : m_Impl(std::make_unique<Impl>(window)), m_Window(window) {
 }
@@ -91,68 +93,48 @@ void Renderer::Init() {
         CreateGraphicsPipeline();
         CreateVertexBuffer();
         CreateIndexBuffer();
-        CreateCommandBuffers();
-        CreateSyncObjects();
+}
+
+void Renderer::RecreateSwapchain(const Window::FrameBufferSize size) {
+    m_Impl->vulkanSwapchain.Recreate({.width = size.Width, .height = size.Height});
+    m_Impl->previousFramebufferSize = size;
 }
 
 void Renderer::DrawFrame() {
-    auto fenceResult = m_Impl->vulkanDevice.GetHandle().waitForFences(*m_Impl->inFlightFences[m_Impl->frameIndex], vk::True, UINT64_MAX);
-    if (fenceResult != vk::Result::eSuccess)
-    {
-        throw std::runtime_error("failed to wait for fence!");
+    Window::FrameBufferSize size = m_Window.GetFramebufferSize();
+    if (size.Width == 0 || size.Height == 0) { return; }
+    if (m_Impl->previousFramebufferSize.Width != size.Width || m_Impl->previousFramebufferSize.Height != size.Height) {
+        RecreateSwapchain(size);
     }
 
-    auto [result, imageIndex] = m_Impl->vulkanSwapchain.GetHandle().acquireNextImage(UINT64_MAX, *m_Impl->presentCompleteSemaphores[m_Impl->frameIndex], nullptr);
+    const VulkanFrame& frame = m_Impl->GetCurrentFrame();
 
-    if (result == vk::Result::eErrorOutOfDateKHR)
+    frame.WaitForFence(m_Impl->vulkanDevice);
+
+    std::optional<uint32_t> optionalImageIndex = m_Impl->vulkanSwapchain.AcquireNextImage(frame.GetImageAvailable());
+
+    if (optionalImageIndex == std::nullopt)
     {
-        RecreateSwapChain();
+        RecreateSwapchain(size);
         return;
     }
-    if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR)
-    {
-        assert(result == vk::Result::eTimeout || result == vk::Result::eNotReady);
-        throw std::runtime_error("failed to acquire swap chain image!");
-    }
+    uint32_t imageIndex = optionalImageIndex.value();
 
-    m_Impl->vulkanDevice.GetHandle().resetFences(*m_Impl->inFlightFences[m_Impl->frameIndex]);
-
+    frame.ResetFence(m_Impl->vulkanDevice);
 
     RecordCommandBuffer(imageIndex);
 
-    vk::PipelineStageFlags waitDestinationStageMask( vk::PipelineStageFlagBits::eColorAttachmentOutput );
-    const vk::SubmitInfo   submitInfo{.waitSemaphoreCount   = 1,
-                                      .pWaitSemaphores      = &*m_Impl->presentCompleteSemaphores[m_Impl->frameIndex],
-                                      .pWaitDstStageMask    = &waitDestinationStageMask,
-                                      .commandBufferCount   = 1,
-                                      .pCommandBuffers      = &*m_Impl->commandBuffers[m_Impl->frameIndex],
-                                      .signalSemaphoreCount = 1,
-                                      .pSignalSemaphores    = &*m_Impl->renderFinishedSemaphores[imageIndex]};
+    frame.Submit(m_Impl->vulkanDevice.GetGraphicsQueue(), m_Impl->vulkanSwapchain.GetRenderFinishedSemaphore(imageIndex));
 
-    m_Impl->vulkanDevice.GetGraphicsQueue().submit(submitInfo, *m_Impl->inFlightFences[m_Impl->frameIndex]);
+    if (!m_Impl->vulkanSwapchain.Present(imageIndex))
+    {
+        RecreateSwapchain(size);
+    }
 
-    const vk::PresentInfoKHR presentInfoKHR{.waitSemaphoreCount = 1,
-                                                .pWaitSemaphores    = &*m_Impl->renderFinishedSemaphores[imageIndex],
-                                                .swapchainCount     = 1,
-                                                .pSwapchains        = &*m_Impl->vulkanSwapchain.GetHandle(),
-                                                .pImageIndices      = &imageIndex};
-    result = m_Impl->vulkanDevice.GetGraphicsQueue().presentKHR(presentInfoKHR);
-    // Due to VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS being defined, eErrorOutOfDateKHR can be checked as a result
-    // here and does not need to be caught by an exception.
-    if ((result == vk::Result::eSuboptimalKHR) || (result == vk::Result::eErrorOutOfDateKHR) || m_Impl->framebufferResized)
-    {
-        m_Impl->framebufferResized = false;
-        RecreateSwapChain();
-    }
-    else
-    {
-        // There are no other success codes than eSuccess; on any error code, presentKHR already threw an exception.
-        assert(result == vk::Result::eSuccess);
-    }
-    m_Impl->frameIndex = (m_Impl->frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
+    m_Impl->AdvanceFrame();
 }
 
-[[nodiscard]] static vk::raii::ShaderModule CreateShaderModule(const std::vector<char> &code, vk::raii::Device &device)
+[[nodiscard]] static vk::raii::ShaderModule CreateShaderModule(const std::vector<char> &code, const vk::raii::Device &device)
 {
     vk::ShaderModuleCreateInfo createInfo{.codeSize = code.size() * sizeof(char), .pCode = reinterpret_cast<const uint32_t *>(code.data())};
     vk::raii::ShaderModule     shaderModule{device, createInfo};
@@ -178,15 +160,14 @@ static std::vector<char> ReadFile(const std::filesystem::path& filename) {
 }
 
 static void TransitionImageLayout(
-        uint32_t                imageIndex,
         vk::ImageLayout         old_layout,
         vk::ImageLayout         new_layout,
         vk::AccessFlags2        src_access_mask,
         vk::AccessFlags2        dst_access_mask,
         vk::PipelineStageFlags2 src_stage_mask,
         vk::PipelineStageFlags2 dst_stage_mask,
-        std::vector<vk::Image> &swapChainImages,
-        vk::raii::CommandBuffer  &commandBuffer) {
+        const vk::Image &swapChainImage,
+        const vk::raii::CommandBuffer  &commandBuffer) {
     vk::ImageMemoryBarrier2 barrier = {
         .srcStageMask        = src_stage_mask,
         .srcAccessMask       = src_access_mask,
@@ -196,7 +177,7 @@ static void TransitionImageLayout(
         .newLayout           = new_layout,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image               = swapChainImages[imageIndex],
+        .image               = swapChainImage,
         .subresourceRange    = {
             .aspectMask     = vk::ImageAspectFlagBits::eColor,
             .baseMipLevel   = 0,
@@ -285,25 +266,20 @@ void Renderer::CreateGraphicsPipeline() {
     m_Impl->graphicsPipeline = vk::raii::Pipeline(m_Impl->vulkanDevice.GetHandle(), nullptr, pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>());
 }
 
-void Renderer::CreateCommandBuffers() {
-    vk::CommandBufferAllocateInfo allocInfo{.commandPool = m_Impl->vulkanDevice.GetCommandPool(), .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = MAX_FRAMES_IN_FLIGHT};
-    m_Impl->commandBuffers = vk::raii::CommandBuffers( m_Impl->vulkanDevice.GetHandle(), allocInfo );
-}
-
 void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
-    auto &commandBuffer = m_Impl->commandBuffers[m_Impl->frameIndex];
+    const VulkanFrame& frame = m_Impl->GetCurrentFrame();
+    auto &commandBuffer = frame.GetCommandBuffer();
     commandBuffer.begin({});
 
     // Transition the image layout for rendering
     TransitionImageLayout(
-        imageIndex,
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eColorAttachmentOptimal,
         {},
         vk::AccessFlagBits2::eColorAttachmentWrite,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        m_Impl->vulkanSwapchain.GetImages(),
+        m_Impl->vulkanSwapchain.GetImage(imageIndex),
         commandBuffer
     );
 
@@ -333,12 +309,8 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
     commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), m_Impl->vulkanSwapchain.GetExtent()));
 
     //Vertex
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_Impl->graphicsPipeline);
-
     commandBuffer.bindVertexBuffers(0, *m_Impl->vertexBuffer, {0});
     commandBuffer.bindIndexBuffer(*m_Impl->indexBuffer, 0, vk::IndexType::eUint16);
-
-    commandBuffer.draw(static_cast<uint32_t>(vertices.size()), 1, 0, 0);
 
     //Rendering:
     commandBuffer.drawIndexed(static_cast<uint32_t>(indices.size()), 1, 0, 0, 0);
@@ -348,48 +320,17 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
 
     // Transition the image layout for presentation
     TransitionImageLayout(
-        imageIndex,
         vk::ImageLayout::eColorAttachmentOptimal,
         vk::ImageLayout::ePresentSrcKHR,
         vk::AccessFlagBits2::eColorAttachmentWrite,
         {},
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
         vk::PipelineStageFlagBits2::eBottomOfPipe,
-        m_Impl->vulkanSwapchain.GetImages(),
+        m_Impl->vulkanSwapchain.GetImage(imageIndex),
         commandBuffer
     );
 
     commandBuffer.end();
-}
-
-void Renderer::CreateSyncObjects() {
-    assert(m_Impl->presentCompleteSemaphores.empty() && m_Impl->renderFinishedSemaphores.empty() && m_Impl->inFlightFences.empty());
-
-    for (size_t i = 0; i < m_Impl->vulkanSwapchain.GetImages().size(); i++)
-    {
-        m_Impl->renderFinishedSemaphores.emplace_back(m_Impl->vulkanDevice.GetHandle(), vk::SemaphoreCreateInfo());
-    }
-
-    for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++)
-    {
-        m_Impl->presentCompleteSemaphores.emplace_back(m_Impl->vulkanDevice.GetHandle(), vk::SemaphoreCreateInfo());
-        m_Impl->inFlightFences.emplace_back(m_Impl->vulkanDevice.GetHandle(), vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled});
-    }
-}
-
-void Renderer::RecreateSwapChain()
-{
-    Window::FrameBufferSize size = {.Width = 0, .Height = 0};
-    size = m_Window.GetFramebufferSize();
-    while ((size.Width == 0 || size.Height == 0) && !m_Window.ShouldClose()) {
-        size = m_Window.GetFramebufferSize();
-        glfwWaitEvents();
-    }
-    if (m_Window.ShouldClose()) {
-        return;
-    }
-
-    m_Impl->vulkanSwapchain.Recreate(ToExtent2D(size));
 }
 
 void Renderer::CreateVertexBuffer()

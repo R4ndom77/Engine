@@ -16,11 +16,11 @@ public:
     void ImmediateSubmit(const std::function<void(const vk::raii::CommandBuffer&)>& record) const;
     void WaitIdle() const;
 
-    vk::raii::Device& GetHandle() { return m_Device; }
-    vk::raii::PhysicalDevice& GetPhysicalDevice() { return m_PhysicalDevice; }
-    vk::raii::Queue& GetGraphicsQueue() { return m_GraphicsQueue; }
-    uint32_t GetQueueIndex() { return m_QueueIndex; }
-    vk::raii::CommandPool& GetCommandPool() { return m_CommandPool; }
+    [[nodiscard]] const vk::raii::Device& GetHandle() const { return m_Device; }
+    [[nodiscard]] const vk::raii::PhysicalDevice& GetPhysicalDevice() const { return m_PhysicalDevice; }
+    [[nodiscard]] const vk::raii::Queue& GetGraphicsQueue() const { return m_GraphicsQueue; }
+    [[nodiscard]] uint32_t GetQueueIndex() const { return m_QueueIndex; }
+    [[nodiscard]] const vk::raii::CommandPool& GetCommandPool() const { return m_CommandPool; }
 private:
     void PickPhysicalDevice(const VulkanInstance& instance);
     static uint32_t EvaluateDevice(const vk::raii::PhysicalDevice &physicalDevice);

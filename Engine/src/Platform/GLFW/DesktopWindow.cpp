@@ -23,14 +23,21 @@ DesktopWindow::~DesktopWindow() {
     glfwDestroyWindow(m_Window);
 }
 
-Window::FrameBufferSize DesktopWindow::GetFramebufferSize() {
+Window::FrameBufferSize DesktopWindow::GetFramebufferSize() const {
     int width, height;
     glfwGetFramebufferSize(m_Window, &width, &height);
     return {.Width = static_cast<uint32_t>(width), .Height = static_cast<uint32_t>(height) };
 }
 
-bool DesktopWindow::ShouldClose() {
+bool DesktopWindow::ShouldClose() const {
     return glfwWindowShouldClose(m_Window);
 }
 
+void DesktopWindow::PollEvents() {
+    glfwPollEvents();
+}
+
+void DesktopWindow::WaitEvents() {
+    glfwWaitEvents();
+}
 }
