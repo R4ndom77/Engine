@@ -22,8 +22,6 @@ private:
     static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
     void CreateGraphicsPipeline();
-    void CreateVertexBuffer();
-    void CreateIndexBuffer();
 
     void RecreateSwapchain(Window::FrameBufferSize size);
 

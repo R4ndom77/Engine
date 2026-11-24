@@ -1,7 +1,5 @@
 #include "Renderer.h"
 
-#include <algorithm>
-#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <fstream>
@@ -13,6 +11,7 @@
 #include "Vulkan/VulkanDevice.h"
 #include "Math/Vector.h"
 #include "Platform/Window.h"
+#include "Vulkan/VulkanBuffer.h"
 #include "Vulkan/VulkanFrame.h"
 #include "Vulkan/VulkanSwapchain.h"
 
@@ -55,6 +54,8 @@ struct Renderer::Impl {
         : vulkanSurface(vulkanInstance.GetHandle(), window),
           vulkanDevice(vulkanInstance, vulkanSurface),
           vulkanSwapchain(vulkanDevice, vulkanSurface, ToExtent2D(window.GetFramebufferSize())),
+          vertexBuffer(VulkanBuffer::CreateWithData(vulkanDevice, std::as_bytes(std::span(vertices)), vk::BufferUsageFlagBits::eVertexBuffer)),
+          indexBuffer(VulkanBuffer::CreateWithData(vulkanDevice, std::as_bytes(std::span(indices)), vk::BufferUsageFlagBits::eIndexBuffer)),
           previousFramebufferSize(window.GetFramebufferSize()) {
 
         for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
@@ -70,10 +71,8 @@ struct Renderer::Impl {
 
     vk::raii::PipelineLayout pipelineLayout = nullptr;
     vk::raii::Pipeline graphicsPipeline = nullptr;
-    vk::raii::Buffer vertexBuffer = nullptr;
-    vk::raii::DeviceMemory vertexBufferMemory = nullptr;
-    vk::raii::Buffer indexBuffer = nullptr;
-    vk::raii::DeviceMemory indexBufferMemory = nullptr;
+    VulkanBuffer vertexBuffer;
+    VulkanBuffer indexBuffer;
 
     uint32_t frameIndex = 0;
     Window::FrameBufferSize previousFramebufferSize;
@@ -82,8 +81,7 @@ struct Renderer::Impl {
     void AdvanceFrame() { frameIndex = (frameIndex + 1) % MAX_FRAMES_IN_FLIGHT; }
 };
 
-Renderer::Renderer(Window& window) : m_Impl(std::make_unique<Impl>(window)), m_Window(window) {
-}
+Renderer::Renderer(Window& window) : m_Impl(std::make_unique<Impl>(window)), m_Window(window) {}
 
 Renderer::~Renderer() {
     m_Impl->vulkanDevice.WaitIdle();
@@ -91,8 +89,6 @@ Renderer::~Renderer() {
 
 void Renderer::Init() {
         CreateGraphicsPipeline();
-        CreateVertexBuffer();
-        CreateIndexBuffer();
 }
 
 void Renderer::RecreateSwapchain(const Window::FrameBufferSize size) {
@@ -189,24 +185,6 @@ static void TransitionImageLayout(
         .imageMemoryBarrierCount = 1,
         .pImageMemoryBarriers    = &barrier};
     commandBuffer.pipelineBarrier2(dependency_info);
-}
-
-static std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> CreateBuffer(vk::DeviceSize size, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags properties, VulkanDevice &device)
-{
-    vk::BufferCreateInfo   bufferInfo{.size = size, .usage = usage, .sharingMode = vk::SharingMode::eExclusive};
-    vk::raii::Buffer       buffer          = vk::raii::Buffer(device.GetHandle(), bufferInfo);
-    vk::MemoryRequirements memRequirements = buffer.getMemoryRequirements();
-    vk::MemoryAllocateInfo allocInfo{.allocationSize = memRequirements.size, .memoryTypeIndex = device.FindMemoryType(memRequirements.memoryTypeBits, properties)};
-    vk::raii::DeviceMemory bufferMemory = vk::raii::DeviceMemory(device.GetHandle(), allocInfo);
-    buffer.bindMemory(*bufferMemory, 0);
-    return {std::move(buffer), std::move(bufferMemory)};
-}
-
-static void CopyBuffer(vk::raii::Buffer &srcBuffer, vk::raii::Buffer &dstBuffer, vk::DeviceSize size, VulkanDevice &device)
-{
-    device.ImmediateSubmit([&](const vk::raii::CommandBuffer& cmd) {
-        cmd.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size));
-    });
 }
 
 void Renderer::CreateGraphicsPipeline() {
@@ -309,8 +287,8 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
     commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), m_Impl->vulkanSwapchain.GetExtent()));
 
     //Vertex
-    commandBuffer.bindVertexBuffers(0, *m_Impl->vertexBuffer, {0});
-    commandBuffer.bindIndexBuffer(*m_Impl->indexBuffer, 0, vk::IndexType::eUint16);
+    commandBuffer.bindVertexBuffers(0, *m_Impl->vertexBuffer.GetHandle(), {0});
+    commandBuffer.bindIndexBuffer(*m_Impl->indexBuffer.GetHandle(), 0, vk::IndexType::eUint16);
 
     //Rendering:
     commandBuffer.drawIndexed(static_cast<uint32_t>(indices.size()), 1, 0, 0, 0);
@@ -331,40 +309,6 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
     );
 
     commandBuffer.end();
-}
-
-void Renderer::CreateVertexBuffer()
-{
-    vk::DeviceSize bufferSize = sizeof(vertices[0]) * vertices.size();
-
-    auto [stagingBuffer, stagingBufferMemory] =
-        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent, m_Impl->vulkanDevice);
-
-    void *dataStaging = stagingBufferMemory.mapMemory(0, bufferSize);
-    memcpy(dataStaging, vertices.data(), bufferSize);
-    stagingBufferMemory.unmapMemory();
-
-    std::tie(m_Impl->vertexBuffer, m_Impl->vertexBufferMemory) =
-      CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal, m_Impl->vulkanDevice);
-
-    CopyBuffer(stagingBuffer, m_Impl->vertexBuffer, bufferSize, m_Impl->vulkanDevice);
-}
-
-void Renderer::CreateIndexBuffer()
-{
-    vk::DeviceSize bufferSize = sizeof(indices[0]) * indices.size();
-
-    auto [stagingBuffer, stagingBufferMemory] =
-        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent, m_Impl->vulkanDevice);
-
-    void *data = stagingBufferMemory.mapMemory(0, bufferSize);
-    memcpy(data, indices.data(), bufferSize);
-    stagingBufferMemory.unmapMemory();
-
-    std::tie(m_Impl->indexBuffer, m_Impl->indexBufferMemory) =
-        CreateBuffer(bufferSize, vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst, vk::MemoryPropertyFlagBits::eDeviceLocal, m_Impl->vulkanDevice);
-
-    CopyBuffer(stagingBuffer, m_Impl->indexBuffer, bufferSize, m_Impl->vulkanDevice);
 }
 
 }
