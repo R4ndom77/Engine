@@ -2,7 +2,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <vector>
 
+#include "Engine/Mesh.h"
 #include "Platform/Window.h"
 
 namespace Engine {
@@ -14,6 +17,10 @@ public:
 
     void Init();
     void DrawFrame();
+
+    [[nodiscard]] MeshHandle CreateMesh(std::span<const Vertex> vertices, std::span<const uint32_t> indices);
+    void DestroyMesh(MeshHandle handle);
+    void DrawMesh(MeshHandle mesh);
 private:
     struct Impl;
     std::unique_ptr<Impl> m_Impl;
@@ -25,7 +32,7 @@ private:
 
     void RecreateSwapchain(Window::FrameBufferSize size);
 
-    void RecordCommandBuffer(uint32_t imageIndex);
+    void RecordCommandBuffer(uint32_t imageIndex, std::span<const MeshHandle> drawList);
 };
 
 }

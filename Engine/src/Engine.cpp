@@ -1,13 +1,36 @@
 #include "Engine/Engine.h"
 
 #include <GLFW/glfw3.h>
+#include <vector>
 
 #include "Math/Vector.h"
 #include "Engine/Log.h"
 #include "Renderer/Renderer.h"
 #include "Platform/Window.h"
+#include "Engine/Mesh.h"
 
 namespace Engine {
+
+const std::vector<Vertex> vertices = {
+    {{-0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}},
+    {{0.5f, -0.5f}, {0.0f, 1.0f, 0.0f}},
+    {{0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}},
+    {{-0.5f, 0.5f}, {1.0f, 1.0f, 1.0f}}
+};
+
+const std::vector<Vertex> vertices2 = {
+    {{0.0, -0.5}, {1.0f, 0.0f, 0.0f}},
+    {{0.5, 0.5}, {0.0f, 1.0f, 0.0f}},
+    {{-0.5, 0.5}, {0.0f, 0.0f, 1.0f}}
+};
+
+const std::vector<uint32_t> indices = {
+    0, 1, 2, 2, 3, 0
+};
+
+const std::vector<uint32_t> indices2 = {
+    0, 1, 2
+};
 
 static void ErrorCallback(int error, const char* description)
 {
@@ -32,6 +55,10 @@ int Run() {
         Math::Vec2 Vector{1.0f, 2.0f};
         ENGINE_DEBUG("x={}", Vector.x);
 
+        MeshHandle handle = renderer.CreateMesh(vertices, indices);
+
+        bool square = true;
+        uint32_t counter = 0;
         while (!window->ShouldClose()) {
             Window::FrameBufferSize size = window->GetFramebufferSize();
 
@@ -41,6 +68,22 @@ int Run() {
             else {
                 window->PollEvents();
             }
+
+            if (counter == 10000) {
+                counter = 0;
+                renderer.DestroyMesh(handle);
+                if (square) {
+                    handle = renderer.CreateMesh(vertices2, indices2);
+                    square = false;
+                }
+                else {
+                    handle = renderer.CreateMesh(vertices, indices);
+                    square = true;
+                }
+            }
+            counter++;
+
+            renderer.DrawMesh(handle);
             renderer.DrawFrame();
         }
     }

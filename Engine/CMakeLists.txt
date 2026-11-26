@@ -23,6 +23,10 @@ add_library(Engine SHARED
         src/Renderer/Vulkan/VulkanFrame.h
         src/Renderer/Vulkan/VulkanBuffer.cpp
         src/Renderer/Vulkan/VulkanBuffer.h
+        include/Engine/Handle.h
+        src/Core/ResourcePool.h
+        include/Engine/Mesh.h
+        src/Renderer/Vulkan/VulkanMesh.h
 )
 add_library(Engine::Engine ALIAS Engine)
 

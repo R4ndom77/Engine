@@ -6,44 +6,19 @@
 #include <filesystem>
 #include <vulkan/vulkan_raii.hpp>
 
+#include "Core/Assert.h"
+#include "Core/ResourcePool.h"
 #include "Vulkan/VulkanInstance.h"
 #include "Vulkan/VulkanSurface.h"
 #include "Vulkan/VulkanDevice.h"
-#include "Math/Vector.h"
 #include "Platform/Window.h"
 #include "Vulkan/VulkanBuffer.h"
 #include "Vulkan/VulkanFrame.h"
 #include "Vulkan/VulkanSwapchain.h"
+#include "Vulkan/VulkanMesh.h"
+#include "Engine/Mesh.h"
 
 namespace Engine {
-
-struct Vertex
-{
-    Math::Vec2 pos;
-    Math::Vec3 color;
-
-    static vk::VertexInputBindingDescription getBindingDescription()
-    {
-        return {.binding = 0, .stride = sizeof(Vertex), .inputRate = vk::VertexInputRate::eVertex};
-    }
-
-    static std::array<vk::VertexInputAttributeDescription, 2> getAttributeDescriptions()
-    {
-        return {{{.location = 0, .binding = 0, .format = vk::Format::eR32G32Sfloat, .offset = offsetof(Vertex, pos)},
-               {.location = 1, .binding = 0, .format = vk::Format::eR32G32B32Sfloat, .offset = offsetof(Vertex, color)}}};
-    }
-};
-
-const std::vector<Vertex> vertices = {
-    {{-0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}},
-    {{0.5f, -0.5f}, {0.0f, 1.0f, 0.0f}},
-    {{0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}},
-    {{-0.5f, 0.5f}, {1.0f, 1.0f, 1.0f}}
-};
-
-const std::vector<uint16_t> indices = {
-    0, 1, 2, 2, 3, 0
-};
 
 static vk::Extent2D ToExtent2D(Window::FrameBufferSize frameBufferSize) {
     return {.width = frameBufferSize.Width, .height = frameBufferSize.Height};
@@ -54,8 +29,6 @@ struct Renderer::Impl {
         : vulkanSurface(vulkanInstance.GetHandle(), window),
           vulkanDevice(vulkanInstance, vulkanSurface),
           vulkanSwapchain(vulkanDevice, vulkanSurface, ToExtent2D(window.GetFramebufferSize())),
-          vertexBuffer(VulkanBuffer::CreateWithData(vulkanDevice, std::as_bytes(std::span(vertices)), vk::BufferUsageFlagBits::eVertexBuffer)),
-          indexBuffer(VulkanBuffer::CreateWithData(vulkanDevice, std::as_bytes(std::span(indices)), vk::BufferUsageFlagBits::eIndexBuffer)),
           previousFramebufferSize(window.GetFramebufferSize()) {
 
         for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
@@ -71,8 +44,11 @@ struct Renderer::Impl {
 
     vk::raii::PipelineLayout pipelineLayout = nullptr;
     vk::raii::Pipeline graphicsPipeline = nullptr;
-    VulkanBuffer vertexBuffer;
-    VulkanBuffer indexBuffer;
+
+    ResourcePool<VulkanMesh, MeshTag> meshes;
+    std::vector<MeshHandle> drawList;
+
+    std::vector<VulkanMesh> pendingForDestruction;
 
     uint32_t frameIndex = 0;
     Window::FrameBufferSize previousFramebufferSize;
@@ -97,15 +73,16 @@ void Renderer::RecreateSwapchain(const Window::FrameBufferSize size) {
 }
 
 void Renderer::DrawFrame() {
+    std::vector<MeshHandle> drawList = std::exchange(m_Impl->drawList, {});
     Window::FrameBufferSize size = m_Window.GetFramebufferSize();
     if (size.Width == 0 || size.Height == 0) { return; }
     if (m_Impl->previousFramebufferSize.Width != size.Width || m_Impl->previousFramebufferSize.Height != size.Height) {
         RecreateSwapchain(size);
     }
 
-    const VulkanFrame& frame = m_Impl->GetCurrentFrame();
+    VulkanFrame& frame = m_Impl->GetCurrentFrame();
 
-    frame.WaitForFence(m_Impl->vulkanDevice);
+    frame.BeginFrame(m_Impl->vulkanDevice);
 
     std::optional<uint32_t> optionalImageIndex = m_Impl->vulkanSwapchain.AcquireNextImage(frame.GetImageAvailable());
 
@@ -118,7 +95,7 @@ void Renderer::DrawFrame() {
 
     frame.ResetFence(m_Impl->vulkanDevice);
 
-    RecordCommandBuffer(imageIndex);
+    RecordCommandBuffer(imageIndex, drawList);
 
     frame.Submit(m_Impl->vulkanDevice.GetGraphicsQueue(), m_Impl->vulkanSwapchain.GetRenderFinishedSemaphore(imageIndex));
 
@@ -127,8 +104,46 @@ void Renderer::DrawFrame() {
         RecreateSwapchain(size);
     }
 
+    frame.DeferDeletion(std::move(m_Impl->pendingForDestruction));
+
     m_Impl->AdvanceFrame();
 }
+
+static vk::VertexInputBindingDescription getBindingDescription()
+{
+    return {.binding = 0, .stride = sizeof(Vertex), .inputRate = vk::VertexInputRate::eVertex};
+}
+
+static std::array<vk::VertexInputAttributeDescription, 2> getAttributeDescriptions()
+{
+    return {{{.location = 0, .binding = 0, .format = vk::Format::eR32G32Sfloat, .offset = offsetof(Vertex, position)},
+           {.location = 1, .binding = 0, .format = vk::Format::eR32G32B32Sfloat, .offset = offsetof(Vertex, color)}}};
+}
+
+MeshHandle Renderer::CreateMesh(std::span<const Vertex> vertices, std::span<const uint32_t> indices) {
+    ENGINE_ASSERT(indices.size() % 3 == 0 && !indices.empty(), "Index buffer size must be a multiple of 3 and not empty!");
+
+    VulkanBuffer vertexBuffer(VulkanBuffer::CreateWithData(m_Impl->vulkanDevice, std::as_bytes(vertices), vk::BufferUsageFlagBits::eVertexBuffer));
+    VulkanBuffer indexBuffer(VulkanBuffer::CreateWithData(m_Impl->vulkanDevice, std::as_bytes(indices), vk::BufferUsageFlagBits::eIndexBuffer));
+
+    VulkanMesh mesh(std::move(vertexBuffer), std::move(indexBuffer), static_cast<uint32_t>(indices.size()));
+    return m_Impl->meshes.Create(std::move(mesh));
+}
+
+void Renderer::DestroyMesh(MeshHandle handle) {
+    std::optional<VulkanMesh> mesh = m_Impl->meshes.Take(handle);
+    if (!mesh.has_value()) {
+        ENGINE_ASSERT(mesh.has_value(), "Failed to find mesh!");
+        return;
+    }
+
+    m_Impl->pendingForDestruction.emplace_back(std::move(mesh.value()));
+}
+
+void Renderer::DrawMesh(MeshHandle mesh) {
+    m_Impl->drawList.push_back(mesh);
+}
+
 
 [[nodiscard]] static vk::raii::ShaderModule CreateShaderModule(const std::vector<char> &code, const vk::raii::Device &device)
 {
@@ -194,8 +209,8 @@ void Renderer::CreateGraphicsPipeline() {
     vk::PipelineShaderStageCreateInfo fragShaderStageInfo{.stage = vk::ShaderStageFlagBits::eFragment, .module = shaderModule, .pName = "fragMain"};
     vk::PipelineShaderStageCreateInfo shaderStages[] = {vertShaderStageInfo, fragShaderStageInfo};
 
-    auto bindingDescription    = Vertex::getBindingDescription();
-    auto attributeDescriptions = Vertex::getAttributeDescriptions();
+    auto bindingDescription    = getBindingDescription();
+    auto attributeDescriptions = getAttributeDescriptions();
     vk::PipelineVertexInputStateCreateInfo   vertexInputInfo{.vertexBindingDescriptionCount   = 1,
                                                              .pVertexBindingDescriptions      = &bindingDescription,
                                                              .vertexAttributeDescriptionCount = static_cast<uint32_t>(attributeDescriptions.size()),
@@ -244,7 +259,7 @@ void Renderer::CreateGraphicsPipeline() {
     m_Impl->graphicsPipeline = vk::raii::Pipeline(m_Impl->vulkanDevice.GetHandle(), nullptr, pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>());
 }
 
-void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
+void Renderer::RecordCommandBuffer(uint32_t imageIndex, std::span<const MeshHandle> drawList) {
     const VulkanFrame& frame = m_Impl->GetCurrentFrame();
     auto &commandBuffer = frame.GetCommandBuffer();
     commandBuffer.begin({});
@@ -286,12 +301,18 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex) {
         static_cast<float>(m_Impl->vulkanSwapchain.GetExtent().width), static_cast<float>(m_Impl->vulkanSwapchain.GetExtent().height), 0.0f, 1.0f));
     commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), m_Impl->vulkanSwapchain.GetExtent()));
 
-    //Vertex
-    commandBuffer.bindVertexBuffers(0, *m_Impl->vertexBuffer.GetHandle(), {0});
-    commandBuffer.bindIndexBuffer(*m_Impl->indexBuffer.GetHandle(), 0, vk::IndexType::eUint16);
+    for (const MeshHandle handle : drawList) {
+        const VulkanMesh* mesh = m_Impl->meshes.Get(handle);
+        if (mesh == nullptr) {
+            ENGINE_ASSERT(mesh != nullptr, "Tried to draw null mesh");
+            continue;
+        }
 
-    //Rendering:
-    commandBuffer.drawIndexed(static_cast<uint32_t>(indices.size()), 1, 0, 0, 0);
+        commandBuffer.bindVertexBuffers(0, *mesh->vertexBuffer.GetHandle(), {0});
+        commandBuffer.bindIndexBuffer(*mesh->indexBuffer.GetHandle(), 0, vk::IndexType::eUint32);
+
+        commandBuffer.drawIndexed(mesh->indexCount, 1, 0, 0, 0);
+    }
 
     // End rendering
     commandBuffer.endRendering();

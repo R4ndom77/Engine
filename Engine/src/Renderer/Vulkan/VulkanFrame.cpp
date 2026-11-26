@@ -38,4 +38,15 @@ void VulkanFrame::Submit(const vk::raii::Queue &queue, const vk::raii::Semaphore
 
     queue.submit(submitInfo, *m_InFlightFence);
 }
+
+void VulkanFrame::BeginFrame(const VulkanDevice &device) {
+    WaitForFence(device);
+    m_DeletionQueue.clear();
+}
+
+void VulkanFrame::DeferDeletion(std::vector<VulkanMesh> &&meshes) {
+    m_DeletionQueue.insert(m_DeletionQueue.end(), std::make_move_iterator(meshes.begin()), std::make_move_iterator(meshes.end()));
+    meshes.clear();
+}
+
 }
