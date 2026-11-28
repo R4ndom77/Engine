@@ -1,0 +1,71 @@
+# Builds the engine on a fresh Ubuntu 24.04 machine and runs the tests.
+# Follows the same steps as the Ubuntu instructions in README.md, so if those
+# break, this fails too. The runner has no GPU, so the engine itself isn't run.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:   # adds a "Run workflow" button in the Actions tab
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # Compiler and CMake are preinstalled on the runner.
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev \
+                                  pkg-config libwayland-dev libxkbcommon-dev xorg-dev
+
+      # Installs .NET into the runner's own .NET folder. More reliable than apt
+      # here, because the runner image already ships some .NET versions.
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # --- Vulkan SDK (newer headers + slangc) ---------------------------------
+      # The SDK is a few hundred MB, so it's kept in the Actions cache between
+      # runs. The cache key contains the SDK version: a new LunarG release gets
+      # a new key, and is downloaded once.
+      - name: Get latest Vulkan SDK version
+        id: vulkan-version
+        run: echo "version=$(curl -s https://vulkan.lunarg.com/sdk/latest/linux.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Vulkan SDK from cache
+        id: vulkan-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/vulkan-sdk
+          key: vulkan-sdk-${{ steps.vulkan-version.outputs.version }}
+
+      - name: Download Vulkan SDK
+        if: steps.vulkan-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/vulkan-sdk
+          curl -L https://sdk.lunarg.com/sdk/download/latest/linux/vulkan-sdk.tar.xz | tar xJ -C ~/vulkan-sdk
+
+      # What setup-env.sh does, but for all later steps: each step runs in a new
+      # shell, so variables are passed on through $GITHUB_ENV and $GITHUB_PATH.
+      - name: Set up Vulkan SDK environment
+        run: |
+          sdk="$(echo ~/vulkan-sdk/*/x86_64)"
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$sdk/lib" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+
+      # --- Build ---------------------------------------------------------------
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
