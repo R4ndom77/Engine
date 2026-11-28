@@ -1,7 +1,6 @@
 #include "DesktopWindow.h"
 
 #define GLFW_INCLUDE_VULKAN
-#include <fmt/base.h>
 #include <GLFW/glfw3.h>
 
 #include "Engine/Log.h"

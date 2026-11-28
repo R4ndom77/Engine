@@ -14,6 +14,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
+# Everything is compiled as position-independent code, including downloaded
+# dependencies. Static libraries such as a FetchContent-built spdlog or GLFW are
+# linked into libEngine.so, and code in a shared library must be PIC.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 option(ENGINE_BUILD_TESTS "Build unit tests" ON)
 
 include(cmake/BuildSpeed.cmake)

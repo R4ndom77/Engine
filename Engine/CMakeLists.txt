@@ -81,11 +81,10 @@ add_library(EngineBindings OBJECT
 target_include_directories(EngineBindings PRIVATE include ${CMAKE_CURRENT_BINARY_DIR}/include)
 target_link_libraries(EngineBindings PRIVATE Engine::Math)
 # Same settings as code compiled directly into Engine: these objects end up in a
-# shared library (PIC, hidden symbols), and Engine_EXPORTS makes ENGINE_EXPORT
-# mean "export" rather than "import" (matters on Windows).
+# shared library (hidden symbols; PIC is on project-wide), and Engine_EXPORTS
+# makes ENGINE_EXPORT mean "export" rather than "import" (matters on Windows).
 target_compile_definitions(EngineBindings PRIVATE Engine_EXPORTS)
 set_target_properties(EngineBindings PROPERTIES
-    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
