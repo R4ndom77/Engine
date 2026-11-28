@@ -1,4 +1,7 @@
-cmake_minimum_required(VERSION 4.3)
+# 3.24 is the oldest version with every feature used here (FetchContent's
+# FIND_PACKAGE_ARGS). The "...4.3" upper bound enables the newer policies on
+# versions up to 4.3, so modern CMake doesn't fall back to 3.24-era behavior.
+cmake_minimum_required(VERSION 3.24...4.3)
 project(Engine LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
