@@ -8,6 +8,8 @@
 #include "Renderer/Renderer.h"
 #include "Platform/Window.h"
 #include "Engine/Mesh.h"
+#include "Platform/FileSystem.h"
+#include "Scripting/ScriptHost.h"
 
 namespace Engine {
 
@@ -54,6 +56,14 @@ int Run() {
 
         Math::Vec2 Vector{1.0f, 2.0f};
         ENGINE_DEBUG("x={}", Vector.x);
+
+        //Loading C#
+        ScriptHost scripts{FileSystem::GetExecutableDir() / "Sandbox.dll"};
+        using Fn = void(*)();
+        const Fn init = scripts.GetFunction<Fn>("Sandbox.Game, Sandbox", "Init");
+
+        init();
+        // --
 
         MeshHandle handle = renderer.CreateMesh(vertices, indices);
 

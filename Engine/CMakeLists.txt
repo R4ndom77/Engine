@@ -27,8 +27,21 @@ add_library(Engine SHARED
         src/Core/ResourcePool.h
         include/Engine/Mesh.h
         src/Renderer/Vulkan/VulkanMesh.h
+        src/Scripting/ScriptHost.h
+        src/Scripting/ScriptHost.cpp
+        src/Platform/FileSystem.h
 )
 add_library(Engine::Engine ALIAS Engine)
+
+# Platform-specific implementations of the interfaces in src/Platform/.
+# Each platform compiles only its own files; the shared header stays the same.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(Engine PRIVATE src/Platform/Linux/LinuxFileSystem.cpp)
+else()
+    # Only Linux is implemented so far. Porting means adding a
+    # src/Platform/<Platform>/ folder and a branch here.
+    message(FATAL_ERROR "Unsupported platform: ${CMAKE_SYSTEM_NAME}. Only Linux is supported for now.")
+endif()
 
 # Only functions marked ENGINE_EXPORT are visible outside the library. This is
 # the default on Windows; hiding symbols on Linux too means a missing export
@@ -50,10 +63,38 @@ target_include_directories(Engine
 )
 target_link_libraries(Engine
     PUBLIC  Engine::Math
-    PRIVATE Vulkan::Vulkan glfw spdlog::spdlog
+    PRIVATE Vulkan::Vulkan glfw spdlog::spdlog nethost::nethost
 )
 target_compile_definitions(Engine PRIVATE VULKAN_HPP_NO_STRUCT_CONSTRUCTORS)
 engine_set_warnings(Engine)
+
+# --- Bindings -----------------------------------------------------------------
+# The glue C# calls into. Compiled as its own OBJECT library so its include path
+# can be restricted to the public API (include/ + Math): an #include of anything
+# in src/ fails to compile here. The object files are linked straight into
+# libEngine.so, so the bindings can call internal-but-public-header functions
+# without ENGINE_EXPORT.
+add_library(EngineBindings OBJECT
+        Bindings/NativeApi.h
+        Bindings/NativeApi.cpp
+)
+target_include_directories(EngineBindings PRIVATE include ${CMAKE_CURRENT_BINARY_DIR}/include)
+target_link_libraries(EngineBindings PRIVATE Engine::Math)
+# Same settings as code compiled directly into Engine: these objects end up in a
+# shared library (PIC, hidden symbols), and Engine_EXPORTS makes ENGINE_EXPORT
+# mean "export" rather than "import" (matters on Windows).
+target_compile_definitions(EngineBindings PRIVATE Engine_EXPORTS)
+set_target_properties(EngineBindings PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+engine_set_warnings(EngineBindings)
+
+# Links the objects into Engine, and lets internal code (ScriptHost) write
+# #include "Bindings/NativeApi.h".
+target_link_libraries(Engine PRIVATE EngineBindings)
+target_include_directories(Engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Compiles each shaders/*.slang to bin/shaders/<name>.spv next to the executables.
 # Every shader is expected to define both a vertMain and a fragMain entry point.

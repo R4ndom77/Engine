@@ -16,6 +16,7 @@ option(ENGINE_BUILD_TESTS "Build unit tests" ON)
 include(cmake/BuildSpeed.cmake)
 include(cmake/CompilerWarnings.cmake)
 include(cmake/Dependencies.cmake)
+include(cmake/DotNet.cmake)
 
 if(ENGINE_BUILD_TESTS)
     enable_testing()
@@ -24,3 +25,8 @@ endif()
 add_subdirectory(Math)
 add_subdirectory(Engine)
 add_subdirectory(Runtime)
+
+# The C# game the runtime hosts. Building Sandbox also builds ScriptCore,
+# because Sandbox references it. Everything lands in bin/ next to Runtime.
+engine_add_dotnet_project(SandboxScripts ${CMAKE_SOURCE_DIR}/Games/Sandbox/Sandbox.csproj)
+add_dependencies(Runtime SandboxScripts)

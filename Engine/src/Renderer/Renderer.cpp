@@ -17,6 +17,7 @@
 #include "Vulkan/VulkanSwapchain.h"
 #include "Vulkan/VulkanMesh.h"
 #include "Engine/Mesh.h"
+#include "Platform/FileSystem.h"
 
 namespace Engine {
 
@@ -153,10 +154,6 @@ void Renderer::DrawMesh(MeshHandle mesh) {
     return shaderModule;
 }
 
-static std::filesystem::path GetExecutableDir() {
-    return std::filesystem::canonical("/proc/self/exe").parent_path();
-}
-
 static std::vector<char> ReadFile(const std::filesystem::path& filename) {
     std::ifstream file(filename, std::ios::ate | std::ios::binary);
 
@@ -203,7 +200,7 @@ static void TransitionImageLayout(
 }
 
 void Renderer::CreateGraphicsPipeline() {
-    vk::raii::ShaderModule shaderModule = CreateShaderModule(ReadFile(GetExecutableDir() / "shaders" / "Triangle.spv"), m_Impl->vulkanDevice.GetHandle());
+    vk::raii::ShaderModule shaderModule = CreateShaderModule(ReadFile(FileSystem::GetExecutableDir() / "shaders" / "Triangle.spv"), m_Impl->vulkanDevice.GetHandle());
 
     vk::PipelineShaderStageCreateInfo vertShaderStageInfo{.stage = vk::ShaderStageFlagBits::eVertex, .module = shaderModule, .pName = "vertMain"};
     vk::PipelineShaderStageCreateInfo fragShaderStageInfo{.stage = vk::ShaderStageFlagBits::eFragment, .module = shaderModule, .pName = "fragMain"};
