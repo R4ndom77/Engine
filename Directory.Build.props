@@ -6,5 +6,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- Puts all build output (what would be bin/ and obj/ in each project
+         folder) in one artifacts/ folder next to this file, so project folders
+         contain only source. The CMake build still copies the final files to
+         build/bin, because DotNet.cmake passes an output folder to dotnet build. -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
   </PropertyGroup>
 </Project>

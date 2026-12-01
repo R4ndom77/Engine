@@ -2,11 +2,15 @@
 
 #include <GLFW/glfw3.h>
 #include <vector>
+#include <chrono>
+#include <filesystem>
+#include <algorithm>
 
 #include "Math/Vector.h"
 #include "Engine/Log.h"
-#include "Renderer/Renderer.h"
-#include "Platform/Window.h"
+#include "Engine/Renderer.h"
+#include "Engine/Window.h"
+#include "Bindings/NativeApi.h"
 #include "Engine/Mesh.h"
 #include "Platform/FileSystem.h"
 #include "Scripting/ScriptHost.h"
@@ -58,17 +62,34 @@ int Run() {
         ENGINE_DEBUG("x={}", Vector.x);
 
         //Loading C#
-        ScriptHost scripts{FileSystem::GetExecutableDir() / "Sandbox.dll"};
-        using Fn = void(*)();
-        const Fn init = scripts.GetFunction<Fn>("Sandbox.Game, Sandbox", "Init");
+        const Binding::NativeApi api = Binding::CreateNativeApi();
 
-        init();
+        using InitFn   = int32_t(*)(const Binding::NativeApi*, const char*);
+        using UpdateFn = void(*)(float);
+
+        const std::filesystem::path exeDir = FileSystem::GetExecutableDir();
+        const std::filesystem::path scriptCorePath = exeDir / "Engine.ScriptCore.dll";
+        const std::filesystem::path gamePath = exeDir / "Sandbox.dll";
+
+        ScriptHost scripts{scriptCorePath};
+        const InitFn init = scripts.GetFunction<InitFn>("Engine.Bootstrap, Engine.ScriptCore", "Init");
+        const UpdateFn update = scripts.GetFunction<UpdateFn>("Engine.Bootstrap, Engine.ScriptCore", "Update");
+
+        if (int32_t result = init(&api, gamePath.c_str()); result != 0) {
+            ENGINE_CRITICAL("Failed to initialize C#!");
+            glfwTerminate();
+            return 1;
+        }
         // --
 
         MeshHandle handle = renderer.CreateMesh(vertices, indices);
 
         bool square = true;
         uint32_t counter = 0;
+
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point previous = Clock::now();
+
         while (!window->ShouldClose()) {
             Window::FrameBufferSize size = window->GetFramebufferSize();
 
@@ -92,6 +113,12 @@ int Run() {
                 }
             }
             counter++;
+
+            const Clock::time_point now = Clock::now();
+            const std::chrono::duration<float> deltaTime = now - previous;
+            previous = now;
+
+            update(std::min(deltaTime.count(), 1.0f));
 
             renderer.DrawMesh(handle);
             renderer.DrawFrame();

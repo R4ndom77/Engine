@@ -1,4 +1,4 @@
-#include "Renderer.h"
+#include "../../include/Engine/Renderer.h"
 
 #include <memory>
 #include <stdexcept>
@@ -11,7 +11,7 @@
 #include "Vulkan/VulkanInstance.h"
 #include "Vulkan/VulkanSurface.h"
 #include "Vulkan/VulkanDevice.h"
-#include "Platform/Window.h"
+#include "../../include/Engine/Window.h"
 #include "Vulkan/VulkanBuffer.h"
 #include "Vulkan/VulkanFrame.h"
 #include "Vulkan/VulkanSwapchain.h"

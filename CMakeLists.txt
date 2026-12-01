@@ -36,5 +36,9 @@ add_subdirectory(Runtime)
 
 # The C# game the runtime hosts. Building Sandbox also builds ScriptCore,
 # because Sandbox references it. Everything lands in bin/ next to Runtime.
+engine_add_dotnet_project(ScriptCoreScripts ${CMAKE_SOURCE_DIR}/ScriptCore/ScriptCore.csproj)
 engine_add_dotnet_project(SandboxScripts ${CMAKE_SOURCE_DIR}/Games/Sandbox/Sandbox.csproj)
-add_dependencies(Runtime SandboxScripts)
+# Sandbox builds ScriptCore too (project reference). Ordering the two targets
+# keeps them from building ScriptCore at the same time into the same folder.
+add_dependencies(SandboxScripts ScriptCoreScripts)
+add_dependencies(Runtime ScriptCoreScripts SandboxScripts)

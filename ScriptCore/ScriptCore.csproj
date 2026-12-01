@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The managed engine API that games compile against. -->
+  <!-- The managed engine API that games compile against, and the entry point
+       the native engine loads: the engine starts .NET with this project's
+       runtimeconfig.json and calls Engine.Bootstrap, which loads the game. -->
   <PropertyGroup>
     <RootNamespace>Engine</RootNamespace>
     <AssemblyName>Engine.ScriptCore</AssemblyName>
+    <!-- Emits Engine.ScriptCore.runtimeconfig.json and makes the assembly
+         loadable as a hosted component through hostfxr. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
 </Project>

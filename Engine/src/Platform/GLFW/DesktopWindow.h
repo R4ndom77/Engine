@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Platform/Window.h"
+#include "../../../include/Engine/Window.h"
 
 #include <GLFW/glfw3.h>
 

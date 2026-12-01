@@ -2,9 +2,9 @@ add_library(Engine SHARED
         src/Engine.cpp
         include/Engine/Log.h
         src/Core/Log.cpp
-        src/Platform/Window.h
+        include/Engine/Window.h
         src/Platform/Window.cpp
-        src/Renderer/Renderer.h
+        include/Engine/Renderer.h
         src/Renderer/Renderer.cpp
         src/Platform/GLFW/DesktopWindow.h
         src/Platform/GLFW/DesktopWindow.cpp
@@ -37,6 +37,10 @@ add_library(Engine::Engine ALIAS Engine)
 # Each platform compiles only its own files; the shared header stays the same.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(Engine PRIVATE src/Platform/Linux/LinuxFileSystem.cpp)
+    # Shared libraries on Linux may have undefined symbols by default, which
+    # turns a missing definition into a "symbol lookup error" at startup.
+    # This makes it a link error instead (Windows already behaves this way).
+    target_link_options(Engine PRIVATE LINKER:--no-undefined)
 else()
     # Only Linux is implemented so far. Porting means adding a
     # src/Platform/<Platform>/ folder and a branch here.

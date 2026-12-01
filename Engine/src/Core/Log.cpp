@@ -7,6 +7,7 @@ namespace Engine {
 
 static std::shared_ptr<spdlog::logger> s_CoreLogger;
 static std::shared_ptr<spdlog::logger> s_RuntimeLogger;
+static std::shared_ptr<spdlog::logger> s_ClientLogger;
 
 void Log::Init() {
     spdlog::set_pattern("%^[%H:%M:%S][%n][%l]: %v%$");
@@ -15,6 +16,9 @@ void Log::Init() {
 
     s_RuntimeLogger = spdlog::stdout_color_mt("RUNTIME");
     s_RuntimeLogger->set_level(spdlog::level::trace);
+
+    s_ClientLogger = spdlog::stdout_color_mt("CLIENT");
+    s_ClientLogger->set_level(spdlog::level::trace);
 
     ENGINE_INFO("Logger initialized!");
 }
@@ -66,6 +70,29 @@ void Log::RuntimeWrite(Level level, std::string_view message) {
             break;
         case Level::Critical:
             s_RuntimeLogger->critical(message);
+            break;
+    }
+}
+
+void Log::ClientWrite(Level level, std::string_view message) {
+    switch (level) {
+        case Level::Trace:
+            s_ClientLogger->trace(message);
+            break;
+        case Level::Debug:
+            s_ClientLogger->debug(message);
+            break;
+        case Level::Info:
+            s_ClientLogger->info(message);
+            break;
+        case Level::Warn:
+            s_ClientLogger->warn(message);
+            break;
+        case Level::Error:
+            s_ClientLogger->error(message);
+            break;
+        case Level::Critical:
+            s_ClientLogger->critical(message);
             break;
     }
 }

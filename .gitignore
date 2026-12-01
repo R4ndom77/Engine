@@ -8,6 +8,7 @@ Testing/
 .cache/
 
 # .NET
+artifacts/
 bin/
 obj/
 *.user
