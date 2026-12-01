@@ -3,6 +3,7 @@
 #include <format>
 #include <string_view>
 #include <utility>
+#include <cstdint>
 
 #include "Engine/Export.h"
 
@@ -10,7 +11,7 @@ namespace Engine {
 
 class Log {
 public:
-    enum class Level : uint32_t { Trace = 0, Debug = 1, Info = 2, Warn = 3, Error = 4, Critical = 5 };
+    enum class Level : int32_t { Trace = 0, Debug = 1, Info = 2, Warn = 3, Error = 4, Critical = 5 };
 
     ENGINE_EXPORT static void Init();
     ENGINE_EXPORT static void Shutdown();
