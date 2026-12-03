@@ -36,7 +36,7 @@ int Run() {
         std::unique_ptr<Window> window = Window::Create({.Width = 800, .Height = 600, .Title = "Engine"});
 
         Renderer renderer(*window);
-        Global::Renderer = &renderer;
+        Global::s_Renderer = &renderer;
         renderer.Init();
 
         const Binding::NativeApi api = Binding::CreateNativeApi();

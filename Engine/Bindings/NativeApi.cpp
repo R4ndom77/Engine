@@ -34,23 +34,23 @@ Engine::MeshHandle CreateMesh(const Engine::Vertex* vertices, uint32_t vertexCou
         ENGINE_ERROR("Index count is not a multiple of 3! IndexCount: {}", indexCount);
         return {};
     }
-    return Engine::Global::Renderer->CreateMesh({vertices, vertexCount}, {indices, indexCount});
+    return Engine::Global::s_Renderer->CreateMesh({vertices, vertexCount}, {indices, indexCount});
 }
 
 void DestroyMesh(Engine::MeshHandle handle) {
-    if (!Engine::Global::Renderer->IsValid(handle)) {
+    if (!Engine::Global::s_Renderer->IsValid(handle)) {
         ENGINE_ERROR("MeshHandle is not valid!");
         return;
     }
-    Engine::Global::Renderer->DestroyMesh(handle);
+    Engine::Global::s_Renderer->DestroyMesh(handle);
 }
 
 void DrawMesh(Engine::MeshHandle handle) {
-    if (!Engine::Global::Renderer->IsValid(handle)) {
+    if (!Engine::Global::s_Renderer->IsValid(handle)) {
         ENGINE_ERROR("MeshHandle is not valid!");
         return;
     }
-    Engine::Global::Renderer->DrawMesh(handle);
+    Engine::Global::s_Renderer->DrawMesh(handle);
 }
 
 }

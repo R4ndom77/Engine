@@ -8,7 +8,7 @@ namespace Engine {
 
 class Global {
 public:
-    inline static Renderer* Renderer;
+    inline static Renderer* s_Renderer;
 };
 
 }
