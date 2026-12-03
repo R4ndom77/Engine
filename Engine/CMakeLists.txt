@@ -30,6 +30,7 @@ add_library(Engine SHARED
         src/Scripting/ScriptHost.h
         src/Scripting/ScriptHost.cpp
         src/Platform/FileSystem.h
+        include/Engine/Global.h
 )
 add_library(Engine::Engine ALIAS Engine)
 

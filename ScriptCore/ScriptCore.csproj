@@ -9,4 +9,7 @@
          loadable as a hosted component through hostfxr. -->
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
+  <ItemGroup>
+    <Folder Include="Internal\" />
+  </ItemGroup>
 </Project>

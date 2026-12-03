@@ -2,14 +2,14 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
-namespace Engine;
+namespace Engine.Internal;
 
-public static unsafe class Bootstrap
+internal static unsafe class Bootstrap
 {
-    private static Game? s_Game;
+    private static Game? _game;
 
     [UnmanagedCallersOnly]
-    public static int Init(NativeApi* api, byte* gameAssemblyPath)
+    internal static int Init(NativeApi* api, byte* gameAssemblyPath)
     {
         try
         {
@@ -27,10 +27,10 @@ public static unsafe class Bootstrap
                 return 1;
             }
         
-            s_Game = (Game)Activator.CreateInstance(type)!;
+            _game = (Game)Activator.CreateInstance(type)!;
 
         
-            s_Game.Init();
+            _game.Init();
         }
         catch (Exception e)
         {
@@ -42,9 +42,9 @@ public static unsafe class Bootstrap
     }
 
     [UnmanagedCallersOnly]
-    public static void Update(float deltaTime)
+    internal static void Update(float deltaTime)
     {
-        if (s_Game == null)
+        if (_game == null)
         {
             Log.Error("s_Game is null. Call Init() first.");
             return;
@@ -52,7 +52,7 @@ public static unsafe class Bootstrap
         
         try
         {
-            s_Game.Update(deltaTime);
+            _game.Update(deltaTime);
         }
         catch (Exception e)
         {

@@ -91,7 +91,6 @@ void VulkanSwapchain::Create(vk::Extent2D extent) {
     {
         m_RenderFinishedSemaphores.emplace_back(m_Device.GetHandle(), vk::SemaphoreCreateInfo());
     }
-    ENGINE_DEBUG("Window Resized: {}, {}", m_SwapchainExtent.width, m_SwapchainExtent.height);
 }
 
 std::optional<uint32_t> VulkanSwapchain::AcquireNextImage(const vk::raii::Semaphore &imageAvailable) {

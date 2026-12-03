@@ -17,6 +17,7 @@ public:
     void Init();
     void DrawFrame();
 
+    bool IsValid(MeshHandle mesh) const;
     [[nodiscard]] MeshHandle CreateMesh(std::span<const Vertex> vertices, std::span<const uint32_t> indices);
     void DestroyMesh(MeshHandle handle);
     void DrawMesh(MeshHandle mesh);

@@ -145,6 +145,9 @@ void Renderer::DrawMesh(MeshHandle mesh) {
     m_Impl->drawList.push_back(mesh);
 }
 
+bool Renderer::IsValid(const MeshHandle mesh) const {
+    return m_Impl->meshes.IsValid(mesh);
+}
 
 [[nodiscard]] static vk::raii::ShaderModule CreateShaderModule(const std::vector<char> &code, const vk::raii::Device &device)
 {

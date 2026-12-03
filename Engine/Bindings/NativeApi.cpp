@@ -1,5 +1,9 @@
 #include "NativeApi.h"
 
+#include <span>
+
+#include "Engine/Global.h"
+
 namespace {
 
 bool IsLogLevelValid(Engine::Log::Level level) {
@@ -21,8 +25,36 @@ void Log(Engine::Log::Level level, const char* message) {
     Engine::Log::ClientLog(level, "{}", message);
 }
 
+Engine::MeshHandle CreateMesh(const Engine::Vertex* vertices, uint32_t vertexCount, const uint32_t* indices, uint32_t indexCount) {
+    if (vertices == nullptr || vertexCount == 0 || indices == nullptr || vertexCount == 0) {
+        ENGINE_ERROR("Empty vertex or index data!");
+        return {};
+    }
+    if (indexCount % 3 != 0) {
+        ENGINE_ERROR("Index count is not a multiple of 3! IndexCount: {}", indexCount);
+        return {};
+    }
+    return Engine::Global::Renderer->CreateMesh({vertices, vertexCount}, {indices, indexCount});
+}
+
+void DestroyMesh(Engine::MeshHandle handle) {
+    if (!Engine::Global::Renderer->IsValid(handle)) {
+        ENGINE_ERROR("MeshHandle is not valid!");
+        return;
+    }
+    Engine::Global::Renderer->DestroyMesh(handle);
+}
+
+void DrawMesh(Engine::MeshHandle handle) {
+    if (!Engine::Global::Renderer->IsValid(handle)) {
+        ENGINE_ERROR("MeshHandle is not valid!");
+        return;
+    }
+    Engine::Global::Renderer->DrawMesh(handle);
+}
+
 }
 
 Binding::NativeApi Binding::CreateNativeApi() {
-    return NativeApi{ .Log = &Log };
+    return NativeApi{ .Log = &Log , .CreateMesh = &CreateMesh, .DestroyMesh = &DestroyMesh, .DrawMesh = &DrawMesh };
 }
