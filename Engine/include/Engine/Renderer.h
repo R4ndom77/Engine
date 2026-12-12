@@ -14,7 +14,6 @@ public:
     Renderer(Window& window);
     ~Renderer();
 
-    void Init();
     void DrawFrame();
 
     bool IsValid(MeshHandle mesh) const;
@@ -28,10 +27,7 @@ private:
 
     static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
-    void CreateGraphicsPipeline();
-
     void RecreateSwapchain(Window::FrameBufferSize size);
-
     void RecordCommandBuffer(uint32_t imageIndex, std::span<const MeshHandle> drawList);
 };
 

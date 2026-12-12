@@ -31,6 +31,9 @@ add_library(Engine SHARED
         src/Scripting/ScriptHost.cpp
         src/Platform/FileSystem.h
         include/Engine/Global.h
+        src/Renderer/Vulkan/VulkanPipeline.h
+        src/Renderer/Vulkan/VulkanPipeline.cpp
+        src/Platform/FileSystem.cpp
 )
 add_library(Engine::Engine ALIAS Engine)
 

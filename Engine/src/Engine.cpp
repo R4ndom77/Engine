@@ -37,7 +37,6 @@ int Run() {
 
         Renderer renderer(*window);
         Global::s_Renderer = &renderer;
-        renderer.Init();
 
         const Binding::NativeApi api = Binding::CreateNativeApi();
 

@@ -1,7 +1,6 @@
-#include "../../include/Engine/Renderer.h"
+#include "Engine/Renderer.h"
 
 #include <memory>
-#include <stdexcept>
 #include <fstream>
 #include <filesystem>
 #include <vulkan/vulkan_raii.hpp>
@@ -11,12 +10,13 @@
 #include "Vulkan/VulkanInstance.h"
 #include "Vulkan/VulkanSurface.h"
 #include "Vulkan/VulkanDevice.h"
-#include "../../include/Engine/Window.h"
 #include "Vulkan/VulkanBuffer.h"
 #include "Vulkan/VulkanFrame.h"
 #include "Vulkan/VulkanSwapchain.h"
 #include "Vulkan/VulkanMesh.h"
+#include "Vulkan/VulkanPipeline.h"
 #include "Engine/Mesh.h"
+#include "Engine/Window.h"
 #include "Platform/FileSystem.h"
 
 namespace Engine {
@@ -30,6 +30,7 @@ struct Renderer::Impl {
         : vulkanSurface(vulkanInstance.GetHandle(), window),
           vulkanDevice(vulkanInstance, vulkanSurface),
           vulkanSwapchain(vulkanDevice, vulkanSurface, ToExtent2D(window.GetFramebufferSize())),
+          vulkanPipeline(vulkanDevice, {.shaderPath = FileSystem::GetExecutableDir() / "shaders" / "Triangle.spv", .colorFormat = vulkanSwapchain.GetSurfaceFormat().format}),
           previousFramebufferSize(window.GetFramebufferSize()) {
 
         for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
@@ -43,8 +44,7 @@ struct Renderer::Impl {
     VulkanSwapchain vulkanSwapchain;
     std::vector<VulkanFrame> vulkanFrames;
 
-    vk::raii::PipelineLayout pipelineLayout = nullptr;
-    vk::raii::Pipeline graphicsPipeline = nullptr;
+    VulkanPipeline vulkanPipeline;
 
     ResourcePool<VulkanMesh, MeshTag> meshes;
     std::vector<MeshHandle> drawList;
@@ -62,10 +62,6 @@ Renderer::Renderer(Window& window) : m_Impl(std::make_unique<Impl>(window)), m_W
 
 Renderer::~Renderer() {
     m_Impl->vulkanDevice.WaitIdle();
-}
-
-void Renderer::Init() {
-        CreateGraphicsPipeline();
 }
 
 void Renderer::RecreateSwapchain(const Window::FrameBufferSize size) {
@@ -110,17 +106,6 @@ void Renderer::DrawFrame() {
     m_Impl->AdvanceFrame();
 }
 
-static vk::VertexInputBindingDescription getBindingDescription()
-{
-    return {.binding = 0, .stride = sizeof(Vertex), .inputRate = vk::VertexInputRate::eVertex};
-}
-
-static std::array<vk::VertexInputAttributeDescription, 2> getAttributeDescriptions()
-{
-    return {{{.location = 0, .binding = 0, .format = vk::Format::eR32G32Sfloat, .offset = offsetof(Vertex, position)},
-           {.location = 1, .binding = 0, .format = vk::Format::eR32G32B32Sfloat, .offset = offsetof(Vertex, color)}}};
-}
-
 MeshHandle Renderer::CreateMesh(std::span<const Vertex> vertices, std::span<const uint32_t> indices) {
     ENGINE_ASSERT(indices.size() % 3 == 0 && !indices.empty(), "Index buffer size must be a multiple of 3 and not empty!");
 
@@ -147,27 +132,6 @@ void Renderer::DrawMesh(MeshHandle mesh) {
 
 bool Renderer::IsValid(const MeshHandle mesh) const {
     return m_Impl->meshes.IsValid(mesh);
-}
-
-[[nodiscard]] static vk::raii::ShaderModule CreateShaderModule(const std::vector<char> &code, const vk::raii::Device &device)
-{
-    vk::ShaderModuleCreateInfo createInfo{.codeSize = code.size() * sizeof(char), .pCode = reinterpret_cast<const uint32_t *>(code.data())};
-    vk::raii::ShaderModule     shaderModule{device, createInfo};
-
-    return shaderModule;
-}
-
-static std::vector<char> ReadFile(const std::filesystem::path& filename) {
-    std::ifstream file(filename, std::ios::ate | std::ios::binary);
-
-    if (!file.is_open()) {
-        throw std::runtime_error("Failed to open file: " + filename.string());
-    }
-    std::vector<char> buffer(file.tellg());
-    file.seekg(0, std::ios::beg);
-    file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-    file.close();
-    return buffer;
 }
 
 static void TransitionImageLayout(
@@ -200,63 +164,6 @@ static void TransitionImageLayout(
         .imageMemoryBarrierCount = 1,
         .pImageMemoryBarriers    = &barrier};
     commandBuffer.pipelineBarrier2(dependency_info);
-}
-
-void Renderer::CreateGraphicsPipeline() {
-    vk::raii::ShaderModule shaderModule = CreateShaderModule(ReadFile(FileSystem::GetExecutableDir() / "shaders" / "Triangle.spv"), m_Impl->vulkanDevice.GetHandle());
-
-    vk::PipelineShaderStageCreateInfo vertShaderStageInfo{.stage = vk::ShaderStageFlagBits::eVertex, .module = shaderModule, .pName = "vertMain"};
-    vk::PipelineShaderStageCreateInfo fragShaderStageInfo{.stage = vk::ShaderStageFlagBits::eFragment, .module = shaderModule, .pName = "fragMain"};
-    vk::PipelineShaderStageCreateInfo shaderStages[] = {vertShaderStageInfo, fragShaderStageInfo};
-
-    auto bindingDescription    = getBindingDescription();
-    auto attributeDescriptions = getAttributeDescriptions();
-    vk::PipelineVertexInputStateCreateInfo   vertexInputInfo{.vertexBindingDescriptionCount   = 1,
-                                                             .pVertexBindingDescriptions      = &bindingDescription,
-                                                             .vertexAttributeDescriptionCount = static_cast<uint32_t>(attributeDescriptions.size()),
-                                                             .pVertexAttributeDescriptions    = attributeDescriptions.data()};
-
-    vk::PipelineInputAssemblyStateCreateInfo inputAssembly{.topology = vk::PrimitiveTopology::eTriangleList};
-    vk::PipelineViewportStateCreateInfo      viewportState{.viewportCount = 1, .scissorCount = 1};
-
-    vk::PipelineRasterizationStateCreateInfo rasterizer{.depthClampEnable        = vk::False,
-                                                        .rasterizerDiscardEnable = vk::False,
-                                                        .polygonMode             = vk::PolygonMode::eFill,
-                                                        .cullMode                = vk::CullModeFlagBits::eBack,
-                                                        .frontFace               = vk::FrontFace::eClockwise,
-                                                        .depthBiasEnable         = vk::False,
-                                                        .lineWidth               = 1.0f};
-
-    vk::PipelineMultisampleStateCreateInfo multisampling{.rasterizationSamples = vk::SampleCountFlagBits::e1, .sampleShadingEnable = vk::False};
-
-    vk::PipelineColorBlendAttachmentState colorBlendAttachment{
-        .blendEnable    = vk::False,
-        .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA};
-
-    vk::PipelineColorBlendStateCreateInfo colorBlending{
-        .logicOpEnable = vk::False, .logicOp = vk::LogicOp::eCopy, .attachmentCount = 1, .pAttachments = &colorBlendAttachment};
-
-    std::vector<vk::DynamicState>      dynamicStates = {vk::DynamicState::eViewport, vk::DynamicState::eScissor};
-    vk::PipelineDynamicStateCreateInfo dynamicState{.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size()), .pDynamicStates = dynamicStates.data()};
-
-    vk::PipelineLayoutCreateInfo pipelineLayoutInfo{.setLayoutCount = 0, .pushConstantRangeCount = 0};
-    m_Impl->pipelineLayout = vk::raii::PipelineLayout(m_Impl->vulkanDevice.GetHandle(), pipelineLayoutInfo);
-
-    vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo> pipelineCreateInfoChain = {
-        {.stageCount          = 2,
-         .pStages             = shaderStages,
-         .pVertexInputState   = &vertexInputInfo,
-         .pInputAssemblyState = &inputAssembly,
-         .pViewportState      = &viewportState,
-         .pRasterizationState = &rasterizer,
-         .pMultisampleState   = &multisampling,
-         .pColorBlendState    = &colorBlending,
-         .pDynamicState       = &dynamicState,
-         .layout              = m_Impl->pipelineLayout,
-         .renderPass          = nullptr},
-        {.colorAttachmentCount = 1, .pColorAttachmentFormats = &m_Impl->vulkanSwapchain.GetSurfaceFormat().format}};
-
-    m_Impl->graphicsPipeline = vk::raii::Pipeline(m_Impl->vulkanDevice.GetHandle(), nullptr, pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>());
 }
 
 void Renderer::RecordCommandBuffer(uint32_t imageIndex, std::span<const MeshHandle> drawList) {
@@ -295,8 +202,7 @@ void Renderer::RecordCommandBuffer(uint32_t imageIndex, std::span<const MeshHand
     // Begin rendering
     commandBuffer.beginRendering(renderingInfo);
 
-    // Rendering commands will go here
-    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_Impl->graphicsPipeline);
+    commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *m_Impl->vulkanPipeline.GetHandle());
     commandBuffer.setViewport(0, vk::Viewport(0.0f, 0.0f,
         static_cast<float>(m_Impl->vulkanSwapchain.GetExtent().width), static_cast<float>(m_Impl->vulkanSwapchain.GetExtent().height), 0.0f, 1.0f));
     commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), m_Impl->vulkanSwapchain.GetExtent()));
